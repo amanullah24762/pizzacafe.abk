@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readJsonResponse } from "@/lib/client-response";
 import { ArrowDownRight, ArrowUpRight, Loader2, MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
     setAttendanceVerified(false);
     void fetch("/api/attendance/locations", { cache: "no-store" })
       .then(async (response) => {
-        const result = await response.json();
+        const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load your branches.");
         return result as { locations: Branch[]; mobileAttendanceAllowed: boolean };
       })
@@ -70,7 +71,7 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     void fetch(`/api/attendance/history?month=${month}`, { cache: "no-store" })
       .then(async (response) => {
-        const result = await response.json();
+        const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Could not load today’s attendance times.");
         return {
           records: Array.isArray(result.records) ? result.records as Record<string, unknown>[] : [],
@@ -115,13 +116,14 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
         headers: { "Content-Type": "application/json", "x-csrf-token": csrf },
         body: JSON.stringify({ locationId: branchId, checkType }),
       });
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (!response.ok) throw new Error(result.message || "Attendance was not confirmed.");
+      const attendance = result.attendance as { checkedInAt?: string | null } | undefined;
       const now = new Date().toISOString();
       setState(checkType === "0" ? "checked_in" : "checked_out");
-      setCheckedInAt(checkType === "0" ? result.attendance.checkedInAt ?? now : checkedInAt);
+      setCheckedInAt(checkType === "0" ? attendance?.checkedInAt ?? now : checkedInAt);
       setCheckedOutAt(checkType === "1" ? now : undefined);
-      if (checkType === "0") setTodayCheckIn(new Date(result.attendance.checkedInAt ?? now).toLocaleTimeString());
+      if (checkType === "0") setTodayCheckIn(new Date(attendance?.checkedInAt ?? now).toLocaleTimeString());
       else setTodayCheckOut(new Date(now).toLocaleTimeString());
       window.dispatchEvent(new Event("quickcheck:attendance-updated"));
     } catch (cause) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readJsonResponse } from "@/lib/client-response";
 import { BriefcaseBusiness, Building2, CalendarDays, IdCard, Loader2, Mail, MapPin, Phone, RefreshCw, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,7 @@ export function ProfileDetails({ fallbackEmail, fallbackName, fallbackEmployeeId
     let active = true;
     setLoading(true); setError("");
     void fetch("/api/employee/profile", { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load employee profile.");
       return result.profile as Profile;
     }).then((data) => { if (active) setProfile(data); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load employee profile."); }).finally(() => { if (active) setLoading(false); });

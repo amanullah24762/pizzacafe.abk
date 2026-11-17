@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { readJsonResponse } from "@/lib/client-response";
 import { Clock3, Loader2, LogOut, UserRound, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -14,7 +15,7 @@ export function EmployeeNav({ csrf }: { csrf: string }) {
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/auth/logout", { method: "POST", headers: { "x-csrf-token": csrf } });
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (!response.ok) throw new Error(result.message || "Unable to sign out.");
       router.replace("/login"); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to sign out."); }

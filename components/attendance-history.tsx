@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { readJsonResponse } from "@/lib/client-response";
 import { CalendarDays, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -110,7 +111,7 @@ export function AttendanceHistory({ refreshKey = 0 }: { refreshKey?: number }) {
     setLoading(true); setError("");
     void fetch(`/api/attendance/history?month=${encodeURIComponent(month)}`, { cache: "no-store" })
       .then(async (response) => {
-        const result = await response.json();
+        const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load attendance history.");
         return Array.isArray(result.records) ? result.records as AttendanceRecord[] : [];
       })

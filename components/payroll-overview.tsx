@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { readJsonResponse } from "@/lib/client-response";
 import { ArrowRight, CalendarDays, FileText, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ export function PayrollOverview() {
     let active = true;
     setLoading(true); setError("");
     void fetch("/api/payroll/periods", { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load payroll periods.");
       return Array.isArray(result.periods) ? result.periods as PayrollPeriod[] : [];
     }).then((items) => {
