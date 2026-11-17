@@ -18,10 +18,14 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return jsonError("Enter the access password.");
   const configured = process.env.PORTAL_ACCESS_PASSWORD ?? "24762";
   if (!equal(parsed.data.password, configured)) return jsonError("Incorrect access password.", 401);
-  const response = NextResponse.json({ ok: true, redirectTo: "/login" });
-  response.cookies.set(ACCESS_COOKIE, await createAccessToken(), {
-    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/",
-  });
-  return response;
+  try {
+    const accessToken = await createAccessToken();
+    const response = NextResponse.json({ ok: true, redirectTo: "/login" });
+    response.cookies.set(ACCESS_COOKIE, accessToken, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/",
+    });
+    return response;
+  } catch {
+    return jsonError("Portal access is not configured on this deployment. Set SESSION_SECRET to a random value of at least 32 characters, then redeploy.", 500);
+  }
 }
-
