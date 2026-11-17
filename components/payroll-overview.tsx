@@ -1,0 +1,89 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { ArrowRight, CalendarDays, FileText, Loader2, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+type PayrollPeriod = Record<string, unknown>;
+function getText(record: PayrollPeriod, ...keys: string[]) {
+  const wanted = new Set(keys.map((key) => key.replace(/[^a-z0-9]/gi, "").toLowerCase()));
+  for (const [key, value] of Object.entries(record)) {
+    if (wanted.has(key.replace(/[^a-z0-9]/gi, "").toLowerCase()) && value !== undefined && value !== null && String(value).trim()) return String(value);
+  }
+  return "";
+}
+function parsedDate(value: string) {
+  if (!value) return null;
+  const dotNet = value.match(/\/Date\((\d+)/);
+  if (dotNet) {
+    const date = new Date(Number(dotNet[1]));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const dayFirst = value.match(/^([0-3]?\d)[-/]([01]?\d)[-/](\d{4})/);
+  const date = dayFirst
+    ? new Date(Number(dayFirst[3]), Number(dayFirst[2]) - 1, Number(dayFirst[1]))
+    : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+function currentPeriod(item: PayrollPeriod) {
+  const now = new Date(); const year = String(now.getFullYear()); const shortYear = year.slice(-2); const month = String(now.getMonth() + 1).padStart(2, "0"); const monthName = now.toLocaleString("en-US", { month: "long" }).toLowerCase(); const monthShort = now.toLocaleString("en-US", { month: "short" }).toLowerCase();
+  const itemYear = getText(item, "Year", "PayrollYear", "PeriodYear"); const itemMonth = getText(item, "Month", "PayrollMonth", "PeriodMonth", "MonthName", "PayrollMonthName").toLowerCase();
+  if (itemYear === year && (itemMonth === month || itemMonth === String(now.getMonth() + 1) || itemMonth.includes(monthName))) return true;
+  const start = parsedDate(getText(item, "FromDate", "StartDate", "PeriodStartDate", "PayrollFromDate"));
+  const end = parsedDate(getText(item, "ToDate", "EndDate", "PeriodEndDate", "PayrollToDate"));
+  if (start && end && now >= start && now <= end) return true;
+  const periodDate = parsedDate(getText(item, "PeriodDate", "PayrollDate", "SalaryMonth"));
+  if (periodDate && periodDate.getFullYear() === now.getFullYear() && periodDate.getMonth() === now.getMonth()) return true;
+  const rawValues = Object.values(item).filter((value) => typeof value === "string" || typeof value === "number").map(String).join(" ").toLowerCase();
+  const values = rawValues.replace(/[^a-z0-9]+/g, " ");
+  const compact = rawValues.replace(/[^a-z0-9]/g, "");
+  return values.includes(`${year} ${month}`) || values.includes(`${month} ${year}`)
+    || values.includes(`${monthName} ${year}`) || values.includes(`${year} ${monthName}`)
+    || values.includes(`${monthShort} ${year}`) || values.includes(`${year} ${monthShort}`)
+    || values.includes(`${monthShort} ${shortYear}`) || values.includes(`${monthName} ${shortYear}`)
+    || compact.includes(`${year}${month}`) || compact.includes(`${month}${year}`)
+    || compact.includes(`${monthShort}${shortYear}`) || compact.includes(`${monthName}${shortYear}`);
+}
+function periodId(period: PayrollPeriod) { return getText(period, "PeriodId", "PayrollPeriodId", "SalaryPeriodId", "PayrollPeriodID", "Id"); }
+function periodName(period: PayrollPeriod, index: number) { return getText(period, "PeriodName", "PayrollPeriodName", "Period", "MonthName", "SalaryMonth", "Title", "Name", "Text", "Label", "Description") || `Payroll period ${index + 1}`; }
+
+export function PayrollOverview() {
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError("");
+    void fetch("/api/payroll/periods", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load payroll periods.");
+      return Array.isArray(result.periods) ? result.periods as PayrollPeriod[] : [];
+    }).then((items) => {
+      if (!active) return;
+      setPeriods(items);
+      const current = items.find(currentPeriod);
+      setSelectedId(periodId(current ?? items[0] ?? {}));
+      if (!items.length) setError("No payroll periods were returned for this employee.");
+    }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load payroll periods."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [reload]);
+
+  const current = periods.find(currentPeriod);
+  const selected = periods.find((period) => periodId(period) === selectedId);
+  const preview = selected ?? current;
+  const href = selectedId ? `/payroll/payslip?periodId=${encodeURIComponent(selectedId)}` : "";
+  return <div className="space-y-6"><section className="rounded-3xl border bg-card p-6 sm:p-8"><p className="text-sm font-semibold text-primary">Payroll center</p><h1 className="mt-1 text-3xl font-bold">Payslips</h1><p className="mt-2 text-muted-foreground">Choose a payroll month to open its payslip in a dedicated page.</p></section>
+    <Card className="rounded-3xl"><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4"><div><CardDescription>Available payroll periods</CardDescription><CardTitle className="mt-1 flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Monthly payroll</CardTitle></div><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setReload((value) => value + 1)}><RefreshCw className="h-4 w-4" />Refresh</Button></CardHeader><CardContent className="space-y-4">{loading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading payroll periods…</div> : error ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div> : <>
+      {current ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide">Current month payslip</p><p className="mt-1 text-lg font-bold">{periodName(current, periods.indexOf(current))}</p></div><Badge className="border-emerald-300 bg-white text-emerald-800">Current period</Badge></div><Button asChild className="mt-4"><Link href={`/payroll/payslip?periodId=${encodeURIComponent(periodId(current))}`}><FileText className="h-4 w-4" />Open current payslip<ArrowRight className="h-4 w-4" /></Link></Button></div> : <p className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">QuickCheck has not returned a period matching the current month. Open the latest available period below.</p>}
+      <div className="grid gap-3 sm:grid-cols-2">{periods.map((period, index) => { const id = periodId(period); const isCurrent = currentPeriod(period); return <article key={id || index} className={`rounded-2xl border p-4 ${id === selectedId ? "border-primary bg-primary/5" : ""}`}><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{periodName(period, index)}</p><p className="mt-1 text-xs text-muted-foreground">Period ID: {id || "not provided"}</p></div>{isCurrent && <Badge>Current</Badge>}</div><div className="mt-4 flex gap-2"><Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(id)} disabled={!id}>Select</Button>{id && <Button asChild size="sm"><Link href={`/payroll/payslip?periodId=${encodeURIComponent(id)}`}><FileText className="h-4 w-4" />Open payslip</Link></Button>}</div></article>; })}</div>
+      {href && selected && <p className="text-xs text-muted-foreground">Selected: {periodName(selected, periods.indexOf(selected))}</p>}
+      {preview && periodId(preview) && <section className="overflow-hidden rounded-2xl border bg-card"><div className="border-b px-4 py-3"><p className="font-semibold">Selected payslip preview</p><p className="text-xs text-muted-foreground">{periodName(preview, periods.indexOf(preview))} · Period ID {periodId(preview)}</p></div><iframe key={periodId(preview)} title="Selected payslip" src={`/api/payroll/payslip?periodId=${encodeURIComponent(periodId(preview))}`} className="h-[70vh] min-h-[560px] w-full bg-white" sandbox="allow-same-origin" /></section>}
+    </>}</CardContent></Card>
+  </div>;
+}

@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { checkIn, getAttendanceLocations, getAttendanceRange } from "@/lib/quickcheck";
+import { readSession, validCsrf, writeSession } from "@/lib/session";
+import { clientKey, hasSameOrigin, rateLimit } from "@/lib/security";
+import { jsonError } from "@/lib/api-response";
+
+const schema = z.object({ locationId: z.string().min(1).max(128), checkType: z.enum(["0", "1"]) });
+
+function hasEntry(record: Record<string, unknown>, pattern: RegExp) {
+  return Object.entries(record).some(([key, value]) => pattern.test(key) && !/flag|status|count/i.test(key) && value !== undefined && value !== null && value !== "" && value !== false && value !== 0);
+}
+
+function dateValue(record: Record<string, unknown>) {
+  const entry = Object.entries(record).find(([key, value]) => /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i.test(key) && value !== undefined && value !== null);
+  return entry ? String(entry[1]).slice(0, 10) : "";
+}
+
+function todayInPakistan() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+export async function POST(request: NextRequest) {
+  const session = await readSession();
+  if (!session) return jsonError("Your session has expired. Please sign in again.", 401);
+  if (!hasSameOrigin(request) || !validCsrf(session, request.headers.get("x-csrf-token"))) return jsonError("Invalid security token.", 403);
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return jsonError("Choose one of your assigned branches and an attendance action.", 400);
+  const { locationId, checkType } = parsed.data;
+  if (!rateLimit(`attendance:${session.email}:${clientKey(request)}`, 5, 60_000)) return jsonError("Too many attendance requests. Please wait.", 429);
+  try {
+    const today = todayInPakistan();
+    const records = await getAttendanceRange(session.token, today, today);
+    const todaysRecords = records.filter((record) => dateValue(record) === today);
+    const hasCheckedIn = todaysRecords.some((record) => hasEntry(record, /check.?in|in.?time|arrival/i));
+    const hasCheckedOut = todaysRecords.some((record) => hasEntry(record, /check.?out|out.?time|departure/i));
+    if (checkType === "0" && (hasCheckedIn || session.attendanceState === "checked_in")) return jsonError("Today’s check-in is already recorded.", 409);
+    if (checkType === "1" && (hasCheckedOut || (!hasCheckedIn && session.attendanceState !== "checked_in"))) return jsonError(hasCheckedOut ? "Today’s check-out is already recorded." : "No check-in was found for today.", 409);
+    const configuration = await getAttendanceLocations(session.token);
+    if (!configuration.mobileAttendanceAllowed) return jsonError("Mobile attendance is disabled for this employee.", 403);
+    const location = configuration.locations.find((item) => item.id === locationId);
+    if (!location) return jsonError("This attendance location is not assigned to your employee account.", 400);
+    const result = await checkIn(session.token, location.latitude, location.longitude, checkType);
+    if (!result.ok) return jsonError(result.message || "QuickCheck did not confirm this attendance action.", 409);
+    const attendanceState = checkType === "0" ? "checked_in" : "not_checked_in";
+    const checkedInAt = checkType === "0" ? new Date().toISOString() : undefined;
+    await writeSession({ ...session, attendanceState, checkedInAt });
+    return NextResponse.json({ ok: true, message: result.message || (checkType === "0" ? "Check-in confirmed." : "Check-out confirmed."), attendance: { state: attendanceState, checkedInAt: checkedInAt ?? null } });
+  } catch {
+    return jsonError("Unable to contact QuickCheck. Please try again.", 502);
+  }
+}
