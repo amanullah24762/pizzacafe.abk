@@ -7,8 +7,9 @@ import { AttendanceHistory } from "./attendance-history";
 import { BranchAttendance } from "./branch-attendance";
 import { EmployeeNav } from "./employee-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LoginAudit } from "./login-audit";
 
-export function DashboardClient({ email, name, employeeId, csrf, initialState, checkedInAt }: { email: string; name: string | null; employeeId: string | null; csrf: string; initialState: "not_checked_in" | "checked_in"; checkedInAt?: string }) {
+export function DashboardClient({ email, name, employeeId, csrf, initialState, checkedInAt, canViewLoginAudit = false }: { email: string; name: string | null; employeeId: string | null; csrf: string; initialState: "not_checked_in" | "checked_in"; checkedInAt?: string; canViewLoginAudit?: boolean }) {
   const [clock, setClock] = useState<Date | null>(null);
   useEffect(() => { setClock(new Date()); const timer = window.setInterval(() => setClock(new Date()), 1000); return () => window.clearInterval(timer); }, []);
   const displayName = name || email.split("@")[0];
@@ -18,6 +19,7 @@ export function DashboardClient({ email, name, employeeId, csrf, initialState, c
     <BranchAttendance csrf={csrf} employeeKey={employeeKey} initialState={initialState} checkedInAt={checkedInAt} />
     <div className="grid gap-4 md:grid-cols-3"><QuickLink href="/attendance" icon={<CalendarDays className="h-5 w-5" />} title="Attendance details" text="Monthly records, status summary, and attendance history." /><QuickLink href="/payroll" icon={<WalletCards className="h-5 w-5" />} title="Payroll & payslips" text="Open this month’s payslip and browse previous periods." /><QuickLink href="/profile" icon={<UserRound className="h-5 w-5" />} title="Full profile" text="View the employee information returned by QuickCheck." /></div>
     <AttendanceHistory />
+    {canViewLoginAudit && <LoginAudit />}
     <p className="text-xs text-muted-foreground">{checkedInAt ? `Last check-in confirmed at ${new Date(checkedInAt).toLocaleTimeString()}.` : "Attendance details refresh after each confirmed action."}</p>
   </main></div>;
 }
