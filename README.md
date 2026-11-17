@@ -9,6 +9,8 @@ Configure `.env.local` using `.env.example`:
 - `QUICKCHECK_BASE_URL`: existing QuickCheck server base URL.
 - `SESSION_SECRET`: at least 32 characters; used to encrypt the session cookie.
 
+For a deployed environment, set `SESSION_SECRET` in the hosting provider's environment settings for the Production deployment (and Preview if required), then redeploy. This secret is required both for the portal access cookie and employee session encryption; it must not be empty or hard-coded in source. If the access screen reports that portal access is not configured, this deployment variable is missing or shorter than 32 characters.
+
 ## Connected endpoints
 
 - `POST /api/Employee/Login` and `POST /api/Employee/Logout`
