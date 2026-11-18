@@ -39,9 +39,17 @@ function dateKey(value: string | null) {
 
 function normalizeRecord(record: Record<string, unknown>) {
   const attendanceDate = fieldValue(record, /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i);
-  const checkInTime = fieldValue(record, /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i);
   const normalizedDate = dateKey(attendanceDate);
   const excludedScheduleFields = /shift|schedule|scheduled|office|duty|roster|standard|expected/i;
+  const checkInCandidate = fieldValue(record, /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i, excludedScheduleFields);
+  const scheduledCheckIn = fieldValue(record, /(?:shift|schedule|office|duty|roster|standard|expected).*(?:in|start)|(?:in|start).*(?:shift|schedule|office|duty|roster|standard|expected)/i);
+  const checkInFlag = Object.entries(record).find(([key]) => /^(?:is|has).*(?:check.?in|punch.?in)|(?:check.?in|punch.?in).*(?:marked|flag)$/i.test(key));
+  const checkInTime = !checkInCandidate
+    || (checkInFlag && falseValue(checkInFlag[1]))
+    || (scheduledCheckIn && checkInCandidate.trim() === scheduledCheckIn.trim())
+    || futureTimeForToday(checkInCandidate, normalizedDate)
+    ? null
+    : checkInCandidate;
   const candidate = fieldValue(record, /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i, excludedScheduleFields);
   const scheduled = fieldValue(record, /(?:shift|schedule|office|duty|roster|standard|expected).*(?:out|end)|(?:out|end).*(?:shift|schedule|office|duty|roster|standard|expected)/i);
   const checkoutFlag = Object.entries(record).find(([key]) => /^(?:is|has).*(?:check.?out|punch.?out)|(?:check.?out|punch.?out).*(?:marked|flag)$/i.test(key));
@@ -64,8 +72,10 @@ export async function GET(request: NextRequest) {
   const fromDate = `${year}-${String(month).padStart(2, "0")}-01`;
   const toDate = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
   try {
-    const records = (await getAttendanceRange(session.token, fromDate, toDate)).map(normalizeRecord);
     const todayKey = todayInPakistan();
+    const records = (await getAttendanceRange(session.token, fromDate, toDate))
+      .map(normalizeRecord)
+      .filter((record) => record.attendanceDate && record.attendanceDate <= todayKey);
     const todayRecords = records.filter((record) => record.attendanceDate?.slice(0, 10) === todayKey);
     const today = {
       date: todayKey,
