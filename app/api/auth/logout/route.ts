@@ -3,6 +3,13 @@ import { clearSession, readSession, validCsrf } from "@/lib/session";
 import { hasSameOrigin } from "@/lib/security";
 import { jsonError } from "@/lib/api-response";
 import { quickCheckEnv } from "@/lib/env";
+import { ACCESS_COOKIE } from "@/lib/access-gate";
+
+function loggedOutResponse(upstreamLogoutConfirmed: boolean, message: string) {
+  const response = NextResponse.json({ ok: true, upstreamLogoutConfirmed, message });
+  response.cookies.set(ACCESS_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: new Date(0) });
+  return response;
+}
 
 export async function POST(request: NextRequest) {
   const session = await readSession();
@@ -16,9 +23,9 @@ export async function POST(request: NextRequest) {
       body: "{}", cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
     await clearSession();
-    return NextResponse.json({ ok: true, upstreamLogoutConfirmed: response.ok, message: response.ok ? "Signed out." : "Local session cleared; QuickCheck logout was not confirmed." });
+    return loggedOutResponse(response.ok, response.ok ? "Signed out." : "Local session cleared; QuickCheck logout was not confirmed.");
   } catch {
     await clearSession();
-    return NextResponse.json({ ok: true, upstreamLogoutConfirmed: false, message: "Local session cleared; QuickCheck logout was unavailable." });
+    return loggedOutResponse(false, "Local session cleared; QuickCheck logout was unavailable.");
   }
 }

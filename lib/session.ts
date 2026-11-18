@@ -48,7 +48,6 @@ export async function writeSession(session: Session) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: MAX_AGE,
   });
 }
 

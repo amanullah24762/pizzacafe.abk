@@ -5,11 +5,11 @@ export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const accessRoute = path === "/access" || path === "/api/access/unlock";
   const hasAccess = await validAccessToken(request.cookies.get(ACCESS_COOKIE)?.value).catch(() => false);
+  if (path === "/") return NextResponse.redirect(new URL("/access", request.url));
   if (!accessRoute && !hasAccess) {
     if (path.startsWith("/api/")) return NextResponse.json({ ok: false, message: "Portal access required." }, { status: 401 });
     return NextResponse.redirect(new URL("/access", request.url));
   }
-  if (path === "/access" && hasAccess) return NextResponse.redirect(new URL("/", request.url));
   const hasSession = request.cookies.has("qc_session");
   if (path.startsWith("/dashboard") && !hasSession) return NextResponse.redirect(new URL("/login", request.url));
   if (path === "/login" && hasSession) return NextResponse.redirect(new URL("/dashboard", request.url));
