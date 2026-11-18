@@ -28,9 +28,11 @@ export async function GET() {
     if (/^[a-z0-9+/=]{200,}$/i.test(image)) return new NextResponse(Uint8Array.from(atob(image), (character) => character.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     const environment = quickCheckEnv();
     const base = new URL(environment.QUICKCHECK_BASE_URL);
-    const imageUrl = new URL(image, base);
-    if (imageUrl.hostname !== base.hostname) return new NextResponse(null, { status: 400 });
-    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*" }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const normalizedImage = image.trim().replace(/^~\//, "/");
+    const candidateUrl = new URL(normalizedImage, `${base.origin}/`);
+    if (candidateUrl.hostname !== base.hostname) return new NextResponse(null, { status: 400 });
+    const imageUrl = new URL(`${candidateUrl.pathname}${candidateUrl.search}`, `${base.origin}/`);
+    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*", "User-Agent": "QuickCheck-Attendance-Portal/1.0" }, cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(15_000) });
     let contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
     if (!/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) {
       const extension = imageUrl.pathname.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
