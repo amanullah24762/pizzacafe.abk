@@ -22,14 +22,21 @@ export async function GET() {
   try {
     const profile = await getProfile(session.token);
     const image = findImage(profile);
-    if (!image || image.startsWith("data:")) return new NextResponse(null, { status: 404 });
+    if (!image) return new NextResponse(null, { status: 404 });
+    const embedded = image.match(/^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/i);
+    if (embedded) return new NextResponse(Uint8Array.from(atob(embedded[2]), (character) => character.charCodeAt(0)), { headers: { "Content-Type": embedded[1].toLowerCase(), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    if (/^[a-z0-9+/=]{200,}$/i.test(image)) return new NextResponse(Uint8Array.from(atob(image), (character) => character.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     const environment = quickCheckEnv();
     const base = new URL(environment.QUICKCHECK_BASE_URL);
     const imageUrl = new URL(image, base);
-    if (imageUrl.origin !== base.origin) return new NextResponse(null, { status: 400 });
+    if (imageUrl.hostname !== base.hostname) return new NextResponse(null, { status: 400 });
     const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*" }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
-    const contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
-    if (!response.ok || !/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) return new NextResponse(null, { status: 404 });
+    let contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
+    if (!/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) {
+      const extension = imageUrl.pathname.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
+      contentType = extension ? `image/${extension === "jpg" ? "jpeg" : extension}` : "";
+    }
+    if (!response.ok || !contentType) return new NextResponse(null, { status: 404 });
     return new NextResponse(await response.arrayBuffer(), { headers: { "Content-Type": contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   } catch {
     return new NextResponse(null, { status: 404 });

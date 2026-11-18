@@ -136,18 +136,18 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
   }
 
   return (
-    <Card className="overflow-hidden rounded-3xl shadow-sm">
+    <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
       <CardHeader className="border-b bg-muted/20 px-6 py-5 sm:px-8">
-        <div className="flex items-center justify-between gap-3">
-          <div><CardDescription>Branch-specific attendance</CardDescription><CardTitle className="mt-1 text-2xl">{attendanceLoading ? "Checking today’s status…" : state === "checked_in" ? "Checked in" : state === "checked_out" ? "Checked out" : "Not checked in"}</CardTitle></div>
-          <Badge>{attendanceLoading ? "Loading" : state === "checked_in" ? "Active" : state === "checked_out" ? "Completed" : "Awaiting"}</Badge>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0"><CardDescription>Branch-specific attendance</CardDescription><CardTitle className="mt-1 break-words text-xl sm:text-2xl">{attendanceLoading ? "Checking today’s status…" : state === "checked_in" ? "Checked in" : state === "checked_out" ? "Checked out" : "Not checked in"}</CardTitle></div>
+          <Badge className="shrink-0">{attendanceLoading ? "Loading" : state === "checked_in" ? "Active" : state === "checked_out" ? "Completed" : "Awaiting"}</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-5 p-5 sm:p-8">
         <div className="space-y-2">
           <label htmlFor="attendance-branch" className="text-sm font-semibold">Your branch / location</label>
           <div className="relative"><MapPin className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><select id="attendance-branch" className="h-11 w-full rounded-xl border bg-background pl-10 pr-3 text-sm" value={branchId} disabled={loading || branches.length === 0} onChange={(event) => selectBranch(event.target.value)}><option value="">{loading ? "Loading your branches…" : "Select a branch"}</option>{branches.map((branch) => <option value={branch.id} key={branch.id}>{branch.name}</option>)}</select></div>
-          {selectedBranch && <p className="text-xs text-muted-foreground">Attendance uses this branch’s configured coordinates: {selectedBranch.latitude}, {selectedBranch.longitude}{selectedBranch.radiusMeters ? ` · radius ${selectedBranch.radiusMeters} m` : ""}</p>}
+          {selectedBranch && <p className="break-words text-xs leading-5 text-muted-foreground">Attendance uses this branch’s configured coordinates: <span className="break-all">{selectedBranch.latitude}, {selectedBranch.longitude}</span>{selectedBranch.radiusMeters ? ` · radius ${selectedBranch.radiusMeters} m` : ""}</p>}
         </div>
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -155,8 +155,8 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
           <Button size="lg" variant="outline" className="h-20 flex-col" disabled={!selectedBranch || busy || attendanceLoading || !attendanceVerified || state !== "checked_in"} onClick={() => void submit("1")}><ArrowUpRight className="h-6 w-6" />{attendanceLoading ? "Checking status…" : !attendanceVerified ? "Status unavailable" : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "checked_out" ? "Check Out recorded" : "Check Out"}</Button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border bg-background p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-in time</p><p className="mt-2 text-xl font-bold tabular-nums text-emerald-700">{todayCheckIn || (checkedInAt ? new Date(checkedInAt).toLocaleTimeString() : "—")}</p></div>
-          <div className="rounded-2xl border bg-background p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-out time</p><p className="mt-2 text-xl font-bold tabular-nums text-primary">{todayCheckOut || (checkedOutAt ? new Date(checkedOutAt).toLocaleTimeString() : "—")}</p></div>
+          <div className="min-w-0 rounded-2xl border bg-background p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-in time</p><p className="mt-2 break-words text-lg font-bold tabular-nums text-emerald-700 sm:text-xl">{todayCheckIn || (checkedInAt ? new Date(checkedInAt).toLocaleTimeString() : "—")}</p></div>
+          <div className="min-w-0 rounded-2xl border bg-background p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-out time</p><p className="mt-2 break-words text-lg font-bold tabular-nums text-primary sm:text-xl">{todayCheckOut || (checkedOutAt ? new Date(checkedOutAt).toLocaleTimeString() : "—")}</p></div>
         </div>
         {timeError && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Times could not be loaded: {timeError}</div>}
       </CardContent>
