@@ -13,7 +13,15 @@ function hasEntry(record: Record<string, unknown>, pattern: RegExp) {
 
 function dateValue(record: Record<string, unknown>) {
   const entry = Object.entries(record).find(([key, value]) => /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i.test(key) && value !== undefined && value !== null);
-  return entry ? String(entry[1]).slice(0, 10) : "";
+  if (!entry) return "";
+  const value = String(entry[1]);
+  const iso = value.match(/^(\d{4})[-/]([01]?\d)[-/]([0-3]?\d)/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+  const dayFirst = value.match(/^([0-3]?\d)[-/]([01]?\d)[-/](\d{4})/);
+  if (dayFirst) return `${dayFirst[3]}-${dayFirst[2].padStart(2, "0")}-${dayFirst[1].padStart(2, "0")}`;
+  const dotNet = value.match(/\/Date\((\d+)/);
+  const parsed = new Date(dotNet ? Number(dotNet[1]) : value);
+  return Number.isNaN(parsed.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(parsed);
 }
 
 function todayInPakistan() {
@@ -32,21 +40,24 @@ export async function POST(request: NextRequest) {
     const today = todayInPakistan();
     const records = await getAttendanceRange(session.token, today, today);
     const todaysRecords = records.filter((record) => dateValue(record) === today);
-    const hasCheckedIn = todaysRecords.some((record) => hasEntry(record, /check.?in|in.?time|arrival/i));
-    const hasCheckedOut = todaysRecords.some((record) => hasEntry(record, /check.?out|out.?time|departure/i));
-    if (checkType === "0" && (hasCheckedIn || session.attendanceState === "checked_in")) return jsonError("Today’s check-in is already recorded.", 409);
-    if (checkType === "1" && (hasCheckedOut || (!hasCheckedIn && session.attendanceState !== "checked_in"))) return jsonError(hasCheckedOut ? "Today’s check-out is already recorded." : "No check-in was found for today.", 409);
+    const hasCheckedIn = todaysRecords.some((record) => hasEntry(record, /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i));
+    const hasCheckedOut = todaysRecords.some((record) => hasEntry(record, /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i));
+    const todaysSessionState = session.attendanceDate === today ? session.attendanceState : "not_checked_in";
+    if (checkType === "0" && (hasCheckedIn || todaysSessionState === "checked_in" || todaysSessionState === "checked_out")) return jsonError("Today’s check-in is already recorded.", 409);
+    if (checkType === "1" && (hasCheckedOut || todaysSessionState === "checked_out" || (!hasCheckedIn && todaysSessionState !== "checked_in"))) return jsonError(hasCheckedOut || todaysSessionState === "checked_out" ? "Today’s check-out is already recorded." : "No check-in was found for today.", 409);
     const configuration = await getAttendanceLocations(session.token);
     if (!configuration.mobileAttendanceAllowed) return jsonError("Mobile attendance is disabled for this employee.", 403);
     const location = configuration.locations.find((item) => item.id === locationId);
     if (!location) return jsonError("This attendance location is not assigned to your employee account.", 400);
     const result = await checkIn(session.token, location.latitude, location.longitude, checkType);
     if (!result.ok) return jsonError(result.message || "QuickCheck did not confirm this attendance action.", 409);
-    const attendanceState = checkType === "0" ? "checked_in" : "not_checked_in";
-    const checkedInAt = checkType === "0" ? new Date().toISOString() : undefined;
-    await writeSession({ ...session, attendanceState, checkedInAt });
-    return NextResponse.json({ ok: true, message: result.message || (checkType === "0" ? "Check-in confirmed." : "Check-out confirmed."), attendance: { state: attendanceState, checkedInAt: checkedInAt ?? null } });
-  } catch {
-    return jsonError("Unable to contact QuickCheck. Please try again.", 502);
+    const now = new Date().toISOString();
+    const attendanceState = checkType === "0" ? "checked_in" : "checked_out";
+    const checkedInAt = checkType === "0" ? now : session.checkedInAt;
+    const checkedOutAt = checkType === "1" ? now : undefined;
+    await writeSession({ ...session, attendanceState, attendanceDate: today, checkedInAt, checkedOutAt });
+    return NextResponse.json({ ok: true, message: result.message || (checkType === "0" ? "Check-in confirmed." : "Check-out confirmed."), attendance: { state: attendanceState, date: today, checkedInAt: checkedInAt ?? null, checkedOutAt: checkedOutAt ?? null } });
+  } catch (error) {
+    return jsonError(error instanceof Error ? error.message : "Unable to contact QuickCheck. Please try again.", 502);
   }
 }

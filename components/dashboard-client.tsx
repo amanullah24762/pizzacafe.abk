@@ -9,7 +9,7 @@ import { EmployeeNav } from "./employee-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoginAudit } from "./login-audit";
 
-export function DashboardClient({ email, name, employeeId, csrf, initialState, checkedInAt, canViewLoginAudit = false }: { email: string; name: string | null; employeeId: string | null; csrf: string; initialState: "not_checked_in" | "checked_in"; checkedInAt?: string; canViewLoginAudit?: boolean }) {
+export function DashboardClient({ email, name, employeeId, csrf, initialState, checkedInAt, canViewLoginAudit = false }: { email: string; name: string | null; employeeId: string | null; csrf: string; initialState: "not_checked_in" | "checked_in" | "checked_out"; checkedInAt?: string; canViewLoginAudit?: boolean }) {
   const [clock, setClock] = useState<Date | null>(null);
   useEffect(() => { setClock(new Date()); const timer = window.setInterval(() => setClock(new Date()), 1000); return () => window.clearInterval(timer); }, []);
   const displayName = name || email.split("@")[0];

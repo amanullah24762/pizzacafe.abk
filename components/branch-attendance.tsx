@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 type Branch = { id: string; name: string; latitude: string; longitude: string; radiusMeters: number | null };
 type AttendanceState = "not_checked_in" | "checked_in" | "checked_out";
-type Props = { csrf: string; employeeKey: string; initialState: "not_checked_in" | "checked_in"; checkedInAt?: string };
+type Props = { csrf: string; employeeKey: string; initialState: AttendanceState; checkedInAt?: string };
 
 function todayKey() {
   const date = new Date();
@@ -118,13 +118,13 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
       });
       const result = await readJsonResponse(response);
       if (!response.ok) throw new Error(result.message || "Attendance was not confirmed.");
-      const attendance = result.attendance as { checkedInAt?: string | null } | undefined;
+      const attendance = result.attendance as { checkedInAt?: string | null; checkedOutAt?: string | null } | undefined;
       const now = new Date().toISOString();
       setState(checkType === "0" ? "checked_in" : "checked_out");
       setCheckedInAt(checkType === "0" ? attendance?.checkedInAt ?? now : checkedInAt);
-      setCheckedOutAt(checkType === "1" ? now : undefined);
+      setCheckedOutAt(checkType === "1" ? attendance?.checkedOutAt ?? now : undefined);
       if (checkType === "0") setTodayCheckIn(new Date(attendance?.checkedInAt ?? now).toLocaleTimeString());
-      else setTodayCheckOut(new Date(now).toLocaleTimeString());
+      else setTodayCheckOut(new Date(attendance?.checkedOutAt ?? now).toLocaleTimeString());
       window.dispatchEvent(new Event("quickcheck:attendance-updated"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to mark attendance.");

@@ -9,21 +9,24 @@ const attendanceSchema = z.object({ status: statusSchema, result: z.array(z.unkn
 async function post(path: string, body: unknown, token?: string) {
   let response: Response;
   try {
-    response = await fetch(`${quickCheckEnv().QUICKCHECK_BASE_URL.replace(/\/$/, "")}${path}`, {
+    const environment = quickCheckEnv();
+    response = await fetch(`${environment.QUICKCHECK_BASE_URL.replace(/\/$/, "")}${path}`, {
     method: "POST",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
       "User-Agent": "QuickCheck-Attendance-Portal/1.0",
       ...(token ? { token } : {}),
+      ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}),
     },
     body: JSON.stringify(body),
     cache: "no-store",
     redirect: "follow",
     signal: AbortSignal.timeout(15000),
     });
-  } catch {
-    throw new Error("Unable to contact QuickCheck from the application server.");
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("QuickCheck connection timed out from the application server.");
+    throw new Error("Unable to contact QuickCheck from the application server. Check the production QUICKCHECK_BASE_URL, deployment protection bypass, and upstream firewall access.");
   }
   const responseText = await response.text();
   let data: unknown = null;
@@ -165,10 +168,11 @@ export async function getAttendanceLocations(token: string) {
 }
 
 export async function getPayslip(token: string, periodId: string, employeeId: string) {
-  const baseUrl = quickCheckEnv().QUICKCHECK_BASE_URL.replace(/\/$/, "");
+  const environment = quickCheckEnv();
+  const baseUrl = environment.QUICKCHECK_BASE_URL.replace(/\/$/, "");
   const query = new URLSearchParams({ PeriodId: periodId, EmployeeIds: employeeId });
   const response = await fetch(`${baseUrl}/api/PayrollSalary/getPayslipJS?${query}`, {
-    headers: { Accept: "text/html", token, "User-Agent": "QuickCheck-Attendance-Portal/1.0" },
+    headers: { Accept: "text/html", token, "User-Agent": "QuickCheck-Attendance-Portal/1.0", ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}) },
     cache: "no-store", signal: AbortSignal.timeout(15_000),
   });
   const html = await response.text();

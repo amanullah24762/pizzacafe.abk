@@ -6,6 +6,7 @@ const baseUrlSchema = z
 export function quickCheckEnv() {
   return {
     QUICKCHECK_BASE_URL: baseUrlSchema.parse(process.env.QUICKCHECK_BASE_URL),
+    QUICKCHECK_PROTECTION_BYPASS: process.env.QUICKCHECK_PROTECTION_BYPASS?.trim() || process.env.VERCEL_PROTECTION_BYPASS?.trim() || undefined,
   };
 }
 

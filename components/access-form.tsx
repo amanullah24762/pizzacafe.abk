@@ -15,7 +15,7 @@ export function AccessForm() {
     const password = String(new FormData(event.currentTarget).get("password") ?? "");
     try {
       const response = await fetch("/api/access/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-      const result = await readJsonResponse(response); if (!response.ok) throw new Error(result.message || "Unable to unlock portal.");
+      const result = await readJsonResponse(response); if (!response.ok || !result.ok) throw new Error(result.message || "Unable to unlock portal.");
       router.replace("/login"); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to unlock portal."); } finally { setLoading(false); }
   }

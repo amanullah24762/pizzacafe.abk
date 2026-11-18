@@ -9,15 +9,16 @@ export async function POST(request: NextRequest) {
   if (!session) return jsonError("Session expired.", 401);
   if (!hasSameOrigin(request) || !validCsrf(session, request.headers.get("x-csrf-token"))) return jsonError("Invalid security token.", 403);
   try {
-    const response = await fetch(`${quickCheckEnv().QUICKCHECK_BASE_URL}/api/Employee/Logout`, {
+    const environment = quickCheckEnv();
+    const response = await fetch(`${environment.QUICKCHECK_BASE_URL}/api/Employee/Logout`, {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", token: session.token },
+      headers: { Accept: "application/json", "Content-Type": "application/json", token: session.token, ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}) },
       body: "{}", cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) return jsonError("QuickCheck could not complete logout. Please retry.", 502);
     await clearSession();
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, upstreamLogoutConfirmed: response.ok, message: response.ok ? "Signed out." : "Local session cleared; QuickCheck logout was not confirmed." });
   } catch {
-    return jsonError("Unable to contact QuickCheck logout API.", 502);
+    await clearSession();
+    return NextResponse.json({ ok: true, upstreamLogoutConfirmed: false, message: "Local session cleared; QuickCheck logout was unavailable." });
   }
 }

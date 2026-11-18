@@ -5,7 +5,7 @@ import { sessionEnv } from "@/lib/env";
 const COOKIE = "qc_session";
 const MAX_AGE = 60 * 60 * 8;
 
-export type AttendanceState = "not_checked_in" | "checked_in";
+export type AttendanceState = "not_checked_in" | "checked_in" | "checked_out";
 export type Session = {
   email: string;
   name: string | null;
@@ -13,7 +13,9 @@ export type Session = {
   token: string;
   csrf: string;
   attendanceState: AttendanceState;
+  attendanceDate?: string;
   checkedInAt?: string;
+  checkedOutAt?: string;
 };
 
 async function encryptionKey() {
