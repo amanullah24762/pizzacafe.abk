@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { ACCESS_COOKIE, createAccessToken } from "@/lib/access-gate";
+import { ACCESS_COOKIE, ACCESS_SECONDS, createAccessToken } from "@/lib/access-gate";
 import { jsonError } from "@/lib/api-response";
 import { clientKey, hasSameOrigin, rateLimit } from "@/lib/security";
 
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     const accessToken = await createAccessToken();
     const response = NextResponse.json({ ok: true, redirectTo: "/login" });
     response.cookies.set(ACCESS_COOKIE, accessToken, {
-      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/",
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: ACCESS_SECONDS,
     });
     return response;
   } catch {

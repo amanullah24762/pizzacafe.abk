@@ -1,5 +1,5 @@
 export const ACCESS_COOKIE = "qc_portal_access";
-const ACCESS_SECONDS = 60 * 60 * 24;
+export const ACCESS_SECONDS = 60 * 60;
 
 function bytes(value: string) { return new TextEncoder().encode(value); }
 function base64Url(buffer: ArrayBuffer) {
@@ -27,4 +27,3 @@ export async function validAccessToken(token: string | undefined) {
   for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
   return difference === 0;
 }
-
