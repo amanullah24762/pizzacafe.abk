@@ -17,7 +17,6 @@ async function post(path: string, body: unknown, token?: string) {
       "Content-Type": "application/json",
       "User-Agent": "QuickCheck-Attendance-Portal/1.0",
       ...(token ? { token } : {}),
-      ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}),
     },
     body: JSON.stringify(body),
     cache: "no-store",
@@ -26,7 +25,7 @@ async function post(path: string, body: unknown, token?: string) {
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("QuickCheck connection timed out from the application server.");
-    throw new Error("Unable to contact QuickCheck from the application server. Check the production QUICKCHECK_BASE_URL, deployment protection bypass, and upstream firewall access.");
+    throw new Error("Unable to contact QuickCheck from the application server. Check the production QUICKCHECK_BASE_URL and upstream firewall access.");
   }
   const responseText = await response.text();
   let data: unknown = null;
@@ -172,7 +171,7 @@ export async function getPayslip(token: string, periodId: string, employeeId: st
   const baseUrl = environment.QUICKCHECK_BASE_URL.replace(/\/$/, "");
   const query = new URLSearchParams({ PeriodId: periodId, EmployeeIds: employeeId });
   const response = await fetch(`${baseUrl}/api/PayrollSalary/getPayslipJS?${query}`, {
-    headers: { Accept: "text/html", token, "User-Agent": "QuickCheck-Attendance-Portal/1.0", ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}) },
+    headers: { Accept: "text/html", token, "User-Agent": "QuickCheck-Attendance-Portal/1.0" },
     cache: "no-store", signal: AbortSignal.timeout(15_000),
   });
   const html = await response.text();

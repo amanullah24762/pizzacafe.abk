@@ -8,7 +8,27 @@ import { jsonError } from "@/lib/api-response";
 const schema = z.object({ locationId: z.string().min(1).max(128), checkType: z.enum(["0", "1"]) });
 
 function hasEntry(record: Record<string, unknown>, pattern: RegExp) {
-  return Object.entries(record).some(([key, value]) => pattern.test(key) && !/flag|status|count/i.test(key) && value !== undefined && value !== null && value !== "" && value !== false && value !== 0);
+  return Object.entries(record).some(([key, value]) => pattern.test(key) && !/shift|schedule|scheduled|office|duty|roster|standard|expected|flag|status|count/i.test(key) && value !== undefined && value !== null && value !== "" && value !== false && value !== 0);
+}
+
+function falseValue(value: unknown) { return value === false || value === 0 || value === "0" || String(value).trim().toLowerCase() === "false"; }
+function futureClockTime(value: unknown) {
+  const clock = String(value).match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
+  if (!clock) return false;
+  let hour = Number(clock[1]); const minute = Number(clock[2]); const meridiem = clock[3]?.toUpperCase();
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  if (meridiem === "PM" && hour !== 12) hour += 12;
+  const now = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const nowMinutes = Number(now.find((part) => part.type === "hour")?.value) * 60 + Number(now.find((part) => part.type === "minute")?.value);
+  return hour * 60 + minute > nowMinutes + 2;
+}
+function hasActualCheckout(record: Record<string, unknown>) {
+  const flag = Object.entries(record).find(([key]) => /^(?:is|has).*(?:check.?out|punch.?out)|(?:check.?out|punch.?out).*(?:marked|flag)$/i.test(key));
+  if (flag && falseValue(flag[1])) return false;
+  const candidate = Object.entries(record).find(([key, value]) => /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i.test(key) && !/shift|schedule|scheduled|office|duty|roster|standard|expected|flag|status|count/i.test(key) && value !== undefined && value !== null && value !== "");
+  if (!candidate || futureClockTime(candidate[1])) return false;
+  const scheduled = Object.entries(record).find(([key, value]) => /(?:shift|schedule|office|duty|roster|standard|expected).*(?:out|end)|(?:out|end).*(?:shift|schedule|office|duty|roster|standard|expected)/i.test(key) && value !== undefined && value !== null && value !== "");
+  return !scheduled || String(candidate[1]).trim() !== String(scheduled[1]).trim();
 }
 
 function dateValue(record: Record<string, unknown>) {
@@ -41,7 +61,7 @@ export async function POST(request: NextRequest) {
     const records = await getAttendanceRange(session.token, today, today);
     const todaysRecords = records.filter((record) => dateValue(record) === today);
     const hasCheckedIn = todaysRecords.some((record) => hasEntry(record, /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i));
-    const hasCheckedOut = todaysRecords.some((record) => hasEntry(record, /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i));
+    const hasCheckedOut = todaysRecords.some(hasActualCheckout);
     const todaysSessionState = session.attendanceDate === today ? session.attendanceState : "not_checked_in";
     if (checkType === "0" && (hasCheckedIn || todaysSessionState === "checked_in" || todaysSessionState === "checked_out")) return jsonError("Today’s check-in is already recorded.", 409);
     if (checkType === "1" && (hasCheckedOut || todaysSessionState === "checked_out" || (!hasCheckedIn && todaysSessionState !== "checked_in"))) return jsonError(hasCheckedOut || todaysSessionState === "checked_out" ? "Today’s check-out is already recorded." : "No check-in was found for today.", 409);

@@ -7,7 +7,6 @@ Employee sign-in, profile details, mobile attendance, and payslip viewing using 
 Configure `.env.local` using `.env.example`:
 
 - `QUICKCHECK_BASE_URL`: existing QuickCheck server base URL.
-- `QUICKCHECK_PROTECTION_BYPASS`: optional server-side Vercel Deployment Protection automation bypass secret when the configured QuickCheck host is protected. The legacy name `VERCEL_PROTECTION_BYPASS` is also accepted.
 - `SESSION_SECRET`: at least 32 characters; used to encrypt the session cookie.
 - `PORTAL_ACCESS_PASSWORD`: shared first-screen portal password. The current requested value is `24762`; configure it in Vercel instead of relying on the server fallback.
 

@@ -5,11 +5,24 @@ import { readSession } from "@/lib/session";
 
 const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
-function fieldValue(record: Record<string, unknown>, expression: RegExp) {
+function fieldValue(record: Record<string, unknown>, expression: RegExp, exclude?: RegExp) {
   const entry = Object.entries(record)
-    .filter(([key, value]) => expression.test(key) && value !== undefined && value !== null && value !== "" && typeof value !== "boolean" && !/flag|status|count/i.test(key))
+    .filter(([key, value]) => expression.test(key) && !exclude?.test(key) && value !== undefined && value !== null && value !== "" && typeof value !== "boolean" && !/flag|status|count/i.test(key))
     .sort(([left], [right]) => Number(/time/i.test(right)) - Number(/time/i.test(left)))[0];
   return entry ? String(entry[1]) : null;
+}
+
+function falseValue(value: unknown) { return value === false || value === 0 || value === "0" || String(value).trim().toLowerCase() === "false"; }
+function futureTimeForToday(value: string, attendanceDate: string | null) {
+  if (!attendanceDate || attendanceDate !== todayInPakistan()) return false;
+  const clock = value.match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
+  if (!clock) return false;
+  let hour = Number(clock[1]); const minute = Number(clock[2]); const meridiem = clock[3]?.toUpperCase();
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  if (meridiem === "PM" && hour !== 12) hour += 12;
+  const nowParts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const nowMinutes = Number(nowParts.find((part) => part.type === "hour")?.value) * 60 + Number(nowParts.find((part) => part.type === "minute")?.value);
+  return hour * 60 + minute > nowMinutes + 2;
 }
 
 function dateKey(value: string | null) {
@@ -27,8 +40,13 @@ function dateKey(value: string | null) {
 function normalizeRecord(record: Record<string, unknown>) {
   const attendanceDate = fieldValue(record, /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i);
   const checkInTime = fieldValue(record, /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i);
-  const checkOutTime = fieldValue(record, /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i);
-  return { ...record, attendanceDate: dateKey(attendanceDate), checkInTime, checkOutTime };
+  const normalizedDate = dateKey(attendanceDate);
+  const excludedScheduleFields = /shift|schedule|scheduled|office|duty|roster|standard|expected/i;
+  const candidate = fieldValue(record, /check.?out|out.?time|time.?out|last.?out|punch.?out|departure/i, excludedScheduleFields);
+  const scheduled = fieldValue(record, /(?:shift|schedule|office|duty|roster|standard|expected).*(?:out|end)|(?:out|end).*(?:shift|schedule|office|duty|roster|standard|expected)/i);
+  const checkoutFlag = Object.entries(record).find(([key]) => /^(?:is|has).*(?:check.?out|punch.?out)|(?:check.?out|punch.?out).*(?:marked|flag)$/i.test(key));
+  const checkOutTime = !candidate || (checkoutFlag && falseValue(checkoutFlag[1])) || (scheduled && candidate.trim() === scheduled.trim()) || futureTimeForToday(candidate, normalizedDate) ? null : candidate;
+  return { ...record, attendanceDate: normalizedDate, checkInTime, checkOutTime };
 }
 
 function todayInPakistan() {

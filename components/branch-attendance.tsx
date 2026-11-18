@@ -17,8 +17,10 @@ function todayKey() {
 }
 
 function attendanceTime(record: Record<string, unknown>, pattern: RegExp) {
+  const normalizedKey = /out/i.test(pattern.source) ? "checkOutTime" : "checkInTime";
+  if (Object.prototype.hasOwnProperty.call(record, normalizedKey)) return record[normalizedKey] ? String(record[normalizedKey]) : "";
   const entry = Object.entries(record)
-    .filter(([key, value]) => pattern.test(key) && value !== undefined && value !== null && value !== "" && typeof value !== "boolean" && !/flag|status|count/i.test(key))
+    .filter(([key, value]) => pattern.test(key) && !/shift|schedule|scheduled|office|duty|roster|standard|expected/i.test(key) && value !== undefined && value !== null && value !== "" && typeof value !== "boolean" && !/flag|status|count/i.test(key))
     .sort(([left], [right]) => Number(/time/i.test(right)) - Number(/time/i.test(left)))[0];
   return entry ? String(entry[1]) : "";
 }

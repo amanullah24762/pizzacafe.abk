@@ -27,7 +27,7 @@ export async function GET() {
     const base = new URL(environment.QUICKCHECK_BASE_URL);
     const imageUrl = new URL(image, base);
     if (imageUrl.origin !== base.origin) return new NextResponse(null, { status: 400 });
-    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*", ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}) }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*" }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
     const contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
     if (!response.ok || !/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) return new NextResponse(null, { status: 404 });
     return new NextResponse(await response.arrayBuffer(), { headers: { "Content-Type": contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });

@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     const environment = quickCheckEnv();
     const response = await fetch(`${environment.QUICKCHECK_BASE_URL}/api/Employee/Logout`, {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", token: session.token, ...(environment.QUICKCHECK_PROTECTION_BYPASS ? { "x-vercel-protection-bypass": environment.QUICKCHECK_PROTECTION_BYPASS } : {}) },
+      headers: { Accept: "application/json", "Content-Type": "application/json", token: session.token },
       body: "{}", cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
     await clearSession();
