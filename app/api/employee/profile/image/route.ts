@@ -5,7 +5,7 @@ import { readSession } from "@/lib/session";
 
 function findImage(value: unknown, key = "", depth = 0): string | null {
   if (depth > 5 || value === null || value === undefined) return null;
-  if (typeof value === "string" && /photo|image|avatar|picture|profilepic|photopath|imagepath/i.test(key)) return value.trim() || null;
+    if (typeof value === "string" && /photo|image|avatar|picture|profilepic|photopath|imagepath/i.test(key) && value.trim()) return value.trim();
   if (Array.isArray(value)) {
     for (const item of value) { const found = findImage(item, key, depth + 1); if (found) return found; }
   } else if (typeof value === "object") {
@@ -30,9 +30,9 @@ export async function GET() {
     const base = new URL(environment.QUICKCHECK_BASE_URL);
     const normalizedImage = image.trim().replace(/^~\//, "/");
     const candidateUrl = new URL(normalizedImage, `${base.origin}/`);
-    if (candidateUrl.hostname !== base.hostname) return new NextResponse(null, { status: 400 });
+    if (candidateUrl.origin !== base.origin) return new NextResponse(null, { status: 400 });
     const imageUrl = new URL(`${candidateUrl.pathname}${candidateUrl.search}`, `${base.origin}/`);
-    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*", "User-Agent": "QuickCheck-Attendance-Portal/1.0" }, cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(15_000) });
+    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*", "User-Agent": "QuickCheck-Attendance-Portal/1.0" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
     let contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
     if (!/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) {
       const extension = imageUrl.pathname.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();

@@ -110,9 +110,9 @@ Login Tracking component [`components/login-audit.tsx`](../components/login-audi
 
 ## 7. Payroll aur profile data flow
 
-- Payroll page periods ko server proxy se fetch karta hai. Current month identify ho to us period ko prefer karta hai; baqi periods selectable rehte hain.
-- Payslip HTML server-side QuickCheck request se aata hai; frontend mein selected payslip iframe mein render hoti hai. API upstream token expose nahi karti.
-- Profile page `/api/employee/profile` se fields leta hai. UI token/password/secret jaise field names display se filter karti hai; QuickCheck token session mein hi rehta hai.
+- Payroll page periods ko server proxy se fetch karta hai. Period ID field ko nested response objects/arrays mein bhi search kiya jata hai, aur ID current period aur har period card mein dikhayi jati hai.
+- Payslip HTML server-side QuickCheck request se aata hai; frontend mein selected payslip iframe mein render hoti hai. Payslip page ka **Print / Save as PDF** button browser print dialog kholta hai; wahan “Save as PDF” choose karke PDF download hoti hai. Yeh browser-generated PDF hai, QuickCheck ka alag PDF endpoint nahi. API upstream token expose nahi karti.
+- Profile page `/api/employee/profile` se fields leta hai. Profile photo authenticated `/api/employee/profile/image` proxy se load hoti hai (embedded/base64 photo ya QuickCheck server image path); upstream token sirf server request mein use hota hai. Load failure par initials/icon fallback dikhayi jati hai. UI token/password/secret jaise field names display se filter karti hai.
 
 ## 8. Security controls
 
@@ -152,4 +152,3 @@ Local setup example [`../.env.example`](../.env.example) mein hai. Production se
 - Attendance history normalization: [`app/api/attendance/history/route.ts`](../app/api/attendance/history/route.ts)
 - Browser login storage: [`lib/browser-login-tracking.ts`](../lib/browser-login-tracking.ts)
 - Existing dashboard and tracking component: [`components/dashboard-client.tsx`](../components/dashboard-client.tsx), [`components/login-audit.tsx`](../components/login-audit.tsx)
-

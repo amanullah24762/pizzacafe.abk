@@ -11,10 +11,24 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 type PayrollPeriod = Record<string, unknown>;
 function getText(record: PayrollPeriod, ...keys: string[]) {
   const wanted = new Set(keys.map((key) => key.replace(/[^a-z0-9]/gi, "").toLowerCase()));
-  for (const [key, value] of Object.entries(record)) {
-    if (wanted.has(key.replace(/[^a-z0-9]/gi, "").toLowerCase()) && value !== undefined && value !== null && String(value).trim()) return String(value);
+  const search = (value: unknown, depth: number, parentKey = ""): string => {
+    if (depth > 6 || value === null || value === undefined) return "";
+    if (Array.isArray(value)) {
+      for (const item of value) { const found = search(item, depth + 1, parentKey); if (found) return found; }
+      return "";
+    }
+    if (typeof value !== "object") return "";
+    const entries = Object.entries(value as Record<string, unknown>);
+    for (const [key, item] of entries) {
+      if (wanted.has(key.replace(/[^a-z0-9]/gi, "").toLowerCase()) && item !== undefined && item !== null && (typeof item !== "object" || item instanceof Date) && String(item).trim()) return String(item);
+    }
+    for (const [key, item] of entries) {
+      const found = search(item, depth + 1, key);
+      if (found) return found;
+    }
+    return "";
   }
-  return "";
+  return search(record, 0);
 }
 function parsedDate(value: string) {
   if (!value) return null;
@@ -48,7 +62,7 @@ function currentPeriod(item: PayrollPeriod) {
     || compact.includes(`${year}${month}`) || compact.includes(`${month}${year}`)
     || compact.includes(`${monthShort}${shortYear}`) || compact.includes(`${monthName}${shortYear}`);
 }
-function periodId(period: PayrollPeriod) { return getText(period, "PeriodId", "PayrollPeriodId", "SalaryPeriodId", "PayrollPeriodID", "Id"); }
+function periodId(period: PayrollPeriod) { return getText(period, "PeriodId", "PayrollPeriodId", "SalaryPeriodId", "SalaryPeriodID", "PeriodID", "PayrollPeriodID", "Period_Id"); }
 function periodName(period: PayrollPeriod, index: number) { return getText(period, "PeriodName", "PayrollPeriodName", "Period", "MonthName", "SalaryMonth", "Title", "Name", "Text", "Label", "Description") || `Payroll period ${index + 1}`; }
 export function PayrollOverview() {
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
