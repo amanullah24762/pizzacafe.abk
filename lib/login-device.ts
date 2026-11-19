@@ -32,12 +32,15 @@ export function parseLoginDevice(userAgent: string, modelHint?: string | null, p
   else if (tablet) deviceDescription = "Tablet";
   else if (mobile) deviceDescription = deviceModel ?? "Mobile device";
   else if (/Macintosh|Mac OS X/i.test(ua)) { deviceDescription = "Mac"; deviceBrand = "Apple"; }
-  if (deviceModel && /^(?:SM-|GT-|SCH-|SPH-)/i.test(deviceModel)) deviceBrand = "Samsung";
-  else if (deviceModel && /^CPH/i.test(deviceModel)) deviceBrand = "OPPO";
-  else if (deviceModel && /^RMX/i.test(deviceModel)) deviceBrand = "realme";
-  else if (deviceModel && /^(?:M\d{4}|Redmi|Mi\s)/i.test(deviceModel)) deviceBrand = "Xiaomi";
+  if (deviceModel && /^(?:SM-|GT-|SCH-|SPH-|SAMSUNG\s)/i.test(deviceModel)) deviceBrand = "Samsung";
+  else if (deviceModel && /^(?:CPH|OPPO\s)/i.test(deviceModel)) deviceBrand = "OPPO";
+  else if (deviceModel && /^(?:RMX|REALME\s)/i.test(deviceModel)) deviceBrand = "realme";
+  else if (deviceModel && /^(?:M\d{4}|Redmi|Mi\s|POCO\s)/i.test(deviceModel)) deviceBrand = "Xiaomi";
   else if (deviceModel && /^Pixel\s/i.test(deviceModel)) deviceBrand = "Google";
-  else if (deviceModel && /^OnePlus\s/i.test(deviceModel)) deviceBrand = "OnePlus";
+  else if (deviceModel && /^(?:OnePlus\s|ONEPLUS\s)/i.test(deviceModel)) deviceBrand = "OnePlus";
+  else if (deviceModel && /^(?:VIVO\s|V\d{4,})/i.test(deviceModel)) deviceBrand = "vivo";
+  else if (deviceModel && /^(?:HUAWEI\s|ANE-|ELE-|CLT-|POT-|MAR-)/i.test(deviceModel)) deviceBrand = "Huawei";
+  else if (deviceModel && /^(?:MOTO\s|XT\d{4,})/i.test(deviceModel)) deviceBrand = "Motorola";
   if (deviceModel && !deviceDescription) deviceDescription = deviceModel;
 
   let operatingSystem: string | undefined;
@@ -56,12 +59,15 @@ export function parseLoginDevice(userAgent: string, modelHint?: string | null, p
   } else if ((match = ua.match(/CrOS [^ ]+ ([\d.]+)/i))) {
     operatingSystem = "ChromeOS"; osVersion = match[1];
   } else if (/Linux/i.test(ua)) operatingSystem = "Linux";
-  if (!operatingSystem && platformHint) {
+  if (platformHint) {
     const platform = platformHint.replace(/^"|"$/g, "").trim();
     const platformNames: Record<string, string> = { Windows: "Windows", macOS: "macOS", Android: "Android", "Chrome OS": "ChromeOS", Linux: "Linux" };
-    operatingSystem = platformNames[platform];
+    const hintedOs = platformNames[platform];
     const version = platformVersionHint?.replace(/^"|"$/g, "").trim();
-    if (operatingSystem && version && /^[\d.]{1,24}$/.test(version) && version !== "0.0.0") osVersion = version;
+    if (hintedOs && (!operatingSystem || operatingSystem === hintedOs) && version && /^[\d.]{1,24}$/.test(version) && version !== "0.0.0") {
+      operatingSystem = hintedOs;
+      osVersion = version;
+    } else if (!operatingSystem) operatingSystem = hintedOs;
   }
 
   let browser: string | undefined;
