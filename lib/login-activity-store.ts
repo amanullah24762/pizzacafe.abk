@@ -27,12 +27,22 @@ export async function getRecentLoginActivity(now = Date.now()): Promise<LoginAct
   const ids = await redis.zrange<string[]>(INDEX_KEY, 0, -1);
   const values = await Promise.all(ids.map((id) => redis.get<string>(`${EVENT_KEY_PREFIX}${id}`)));
   const records = values.flatMap((value) => {
-    if (typeof value !== "string") return [];
+    let parsed: unknown = value;
+    if (typeof value === "string") {
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        return [];
+      }
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
     try {
-      const parsed = JSON.parse(value) as Partial<LoginActivityRecord>;
-      const timestamp = typeof parsed.loggedInAt === "string" ? new Date(parsed.loggedInAt).getTime() : NaN;
-      if (typeof parsed.email !== "string" || !Number.isFinite(timestamp) || timestamp <= cutoff || timestamp > now) return [];
-      return [{ email: parsed.email, loggedInAt: parsed.loggedInAt as string }];
+      const record = parsed as Partial<LoginActivityRecord>;
+      const email = typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
+      const loggedInAt = typeof record.loggedInAt === "string" ? record.loggedInAt : "";
+      const timestamp = loggedInAt ? new Date(loggedInAt).getTime() : NaN;
+      if (!email.includes("@") || !Number.isFinite(timestamp) || timestamp <= cutoff || timestamp > now) return [];
+      return [{ email, loggedInAt }];
     } catch {
       return [];
     }
