@@ -36,7 +36,7 @@ function PayslipContent({ periodId }: { periodId: string }) {
       </div>
     </CardHeader>
     <CardContent className="space-y-3 p-2 sm:p-5">
-      <p className="px-2 text-xs text-muted-foreground">Select “Save as PDF” in the browser print dialog to download the displayed payslip as a PDF. QuickCheck currently supplies the payslip as HTML, so the browser creates the PDF.</p>
+      <p className="px-2 text-xs text-muted-foreground">Select “Save as PDF” in the browser print dialog to download the displayed payslip as a PDF. Payslips are provided as HTML, so the browser creates the PDF.</p>
       <iframe ref={frameRef} title={`Payslip for period ${periodId}`} src={source} onLoad={() => setLoaded(true)} className="h-[72svh] min-h-[420px] w-full rounded-lg border bg-white sm:h-[78vh] sm:min-h-[600px] sm:rounded-xl" sandbox="allow-same-origin allow-modals" />
     </CardContent>
   </Card>;

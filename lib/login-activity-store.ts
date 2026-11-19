@@ -44,16 +44,26 @@ export async function getRecentLoginActivity(now = Date.now()): Promise<LoginAct
       const timestamp = loggedInAt ? new Date(loggedInAt).getTime() : NaN;
       if (!email.includes("@") || !Number.isFinite(timestamp) || timestamp <= cutoff || timestamp > now) return [];
       const deviceType = record.deviceType === "Desktop" || record.deviceType === "Mobile" || record.deviceType === "Tablet" ? record.deviceType : undefined;
+      const deviceBrand = typeof record.deviceBrand === "string" ? record.deviceBrand.slice(0, 40) : undefined;
+      const deviceModel = typeof record.deviceModel === "string" ? record.deviceModel.slice(0, 80) : undefined;
       const deviceDescription = typeof record.deviceDescription === "string" ? record.deviceDescription.slice(0, 100) : undefined;
       const operatingSystem = typeof record.operatingSystem === "string" ? record.operatingSystem.slice(0, 80) : undefined;
       const browser = typeof record.browser === "string" ? record.browser.slice(0, 50) : undefined;
       const browserVersion = typeof record.browserVersion === "string" ? record.browserVersion.slice(0, 30) : undefined;
-      return [{ email, loggedInAt, ...(deviceType ? { deviceType } : {}), ...(deviceDescription ? { deviceDescription } : {}), ...(operatingSystem ? { operatingSystem } : {}), ...(browser ? { browser } : {}), ...(browserVersion ? { browserVersion } : {}) }];
+      const ipAddress = typeof record.ipAddress === "string" ? record.ipAddress.slice(0, 64) : undefined;
+      return [{ email, loggedInAt, ...(deviceType ? { deviceType } : {}), ...(deviceBrand ? { deviceBrand } : {}), ...(deviceModel ? { deviceModel } : {}), ...(deviceDescription ? { deviceDescription } : {}), ...(operatingSystem ? { operatingSystem } : {}), ...(browser ? { browser } : {}), ...(browserVersion ? { browserVersion } : {}), ...(ipAddress ? { ipAddress } : {}) }];
     } catch {
       return [];
     }
   });
   return records.sort((left, right) => right.loggedInAt.localeCompare(left.loggedInAt));
+}
+
+export async function getLatestLoginActivityForEmployee(email: string): Promise<LoginActivityRecord | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  const records = await getRecentLoginActivity();
+  return records.find((record) => record.email === normalizedEmail) ?? null;
 }
 
 export function isAuthorizedLoginActivityViewer(email: string) {

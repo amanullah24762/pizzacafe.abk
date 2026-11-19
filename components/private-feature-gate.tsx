@@ -80,16 +80,15 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
     }
   }
 
-  if (checking) return <Card className="mx-auto w-full max-w-xl border-red-950 bg-[#101114] text-white"><CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-300"><Loader2 className="h-4 w-4 animate-spin text-red-500" />Checking restricted clearance…</CardContent></Card>;
+  if (checking) return <Card className="mx-auto w-full max-w-xl border-primary/20 bg-card text-card-foreground"><CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin text-primary" />Checking restricted clearance…</CardContent></Card>;
   if (unlocked) return <>{children}</>;
 
-  return <Card className="relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-red-950 bg-[#101114] text-white shadow-[0_24px_100px_rgba(127,29,29,.3)] motion-safe:animate-danger-pulse sm:rounded-3xl">
-    <div className="h-1.5 bg-gradient-to-r from-red-950 via-red-600 to-red-950" />
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.06] [background-image:linear-gradient(rgba(248,113,113,.6)_1px,transparent_1px),linear-gradient(90deg,rgba(248,113,113,.6)_1px,transparent_1px)] [background-size:34px_34px] motion-safe:animate-grid-drift" />
+  return <Card className="relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-primary/20 bg-card text-card-foreground shadow-sm sm:rounded-3xl">
+    <div className="h-1.5 bg-gradient-to-r from-primary via-cyan-400 to-primary" />
     <CardHeader className="relative space-y-4">
-      <div className="flex items-center justify-between gap-3"><div className="flex h-12 w-12 items-center justify-center rounded-xl border border-red-800/70 bg-red-950/50 text-red-400"><ShieldAlert className="h-6 w-6 motion-safe:animate-danger-flicker" /></div><span className="inline-flex items-center gap-2 rounded-full border border-red-900/80 bg-red-950/50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-red-300"><span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />Restricted</span></div>
-      <div><p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[.28em] text-red-400">Security checkpoint // 02</p><CardTitle className="flex items-center gap-2 text-xl font-black text-red-50 sm:text-2xl"><LockKeyhole className="h-5 w-5 shrink-0 text-red-500" />{title}</CardTitle></div>
-      <CardDescription className="text-sm leading-6 text-zinc-300">{description}</CardDescription>
+      <div className="flex items-center justify-between gap-3"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary"><ShieldAlert className="h-6 w-6" /></div><span className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-red-700"><span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />Restricted</span></div>
+      <div><p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[.28em] text-primary">Security checkpoint // 02</p><CardTitle className="flex items-center gap-2 text-xl font-black text-foreground sm:text-2xl"><LockKeyhole className="h-5 w-5 shrink-0 text-primary" />{title}</CardTitle></div>
+      <CardDescription className="text-sm leading-6 text-muted-foreground">{description}</CardDescription>
     </CardHeader>
     <CardContent className="relative">
       <div className="mb-5 overflow-hidden rounded-xl border border-red-900/80 bg-black/70 font-mono text-xs shadow-[inset_0_0_24px_rgba(127,29,29,.2)]">

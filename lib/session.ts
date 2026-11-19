@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import { sessionEnv } from "@/lib/env";
+import type { LoginDeviceMetadata } from "@/lib/login-device";
 
 const COOKIE = "qc_session";
 const MAX_AGE = 60 * 60 * 8;
@@ -12,6 +13,7 @@ export type Session = {
   employeeId: string | null;
   token: string;
   csrf: string;
+  deviceInfo?: LoginDeviceMetadata;
   attendanceState: AttendanceState;
   attendanceDate?: string;
   checkedInAt?: string;

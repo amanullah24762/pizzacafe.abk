@@ -180,7 +180,18 @@ export async function getPayslip(token: string, periodId: string, employeeId: st
 }
 
 export function nameFromToken(token: string): string | null {
-  try { const claims = decodeJwt(token); const value = claims.name; return typeof value === "string" && value.trim() ? value.trim() : null; } catch { return null; }
+  try {
+    const claims = decodeJwt(token);
+    const preferred = ["EmployeeName", "EmployeeFullName", "FullName", "display_name", "name", "Name"];
+    for (const key of preferred) {
+      const value = claims[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    const firstName = claims.firstName ?? claims.FirstName ?? claims.given_name;
+    const lastName = claims.lastName ?? claims.LastName ?? claims.family_name;
+    const combined = [firstName, lastName].filter((part): part is string => typeof part === "string" && Boolean(part.trim())).join(" ").trim();
+    return combined || null;
+  } catch { return null; }
 }
 
 export function employeeIdFromToken(token: string): string | null {

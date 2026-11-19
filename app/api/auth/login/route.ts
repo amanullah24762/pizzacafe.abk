@@ -17,9 +17,9 @@ export async function POST(request: NextRequest) {
   try {
     const token = await login(parsed.data.email, parsed.data.password);
     const name = nameFromToken(token); const employeeId = employeeIdFromToken(token); const email = parsed.data.email.toLowerCase();
-    const device = parseLoginDevice(request.headers.get("user-agent") ?? "");
+    const device = parseLoginDevice(request.headers.get("user-agent") ?? "", request.headers.get("sec-ch-ua-model"), request.headers.get("sec-ch-ua-platform"), request.headers.get("sec-ch-ua-platform-version"));
     await recordSuccessfulLogin(email, device);
-    await writeSession({ email, name, employeeId, token, csrf: crypto.randomUUID(), attendanceState: "not_checked_in" });
+    await writeSession({ email, name, employeeId, token, csrf: crypto.randomUUID(), deviceInfo: device, attendanceState: "not_checked_in" });
     return NextResponse.json({ ok: true, redirectTo: "/dashboard" });
   } catch (error) {
     const message = error instanceof Error && error.message.includes("SESSION_SECRET") ? error.message : error instanceof DOMException && error.name === "TimeoutError" ? "QuickCheck login API timed out." : "Unable to complete sign-in. Please try again later.";
