@@ -34,15 +34,12 @@ export async function GET(request: NextRequest) {
     if (isPrivateFeatureOwner(session.email)) {
       if (!(await hasPrivateFeatureUnlock(session.csrf))) return NextResponse.json({ ok: false, message: "Private feature password required." }, { status: 401, headers: { "Cache-Control": "no-store" } });
       const profile = await getProfile(session.token);
-      const profileEmail = profile?.EmployeeEmail ?? profile?.employeeEmail ?? profile?.Email ?? profile?.email ?? profile?.EmailAddress ?? profile?.OfficialEmail;
       const profileId = profile?.EmployeeId ?? profile?.employeeId ?? profile?.Id ?? profile?.id;
-      if (typeof profileEmail !== "string" || profileEmail.trim().toLowerCase() !== "asifaman0939@gmail.com") {
-        return NextResponse.json({ ok: false, message: "Unable to verify payslip ownership." }, { status: 403, headers: { "Cache-Control": "no-store" } });
-      }
       if ((typeof profileId === "string" || typeof profileId === "number") && employeeId && String(profileId) !== employeeId) {
         return NextResponse.json({ ok: false, message: "Payslip ownership verification failed." }, { status: 403, headers: { "Cache-Control": "no-store" } });
       }
       if (!employeeId && (typeof profileId === "string" || typeof profileId === "number")) employeeId = String(profileId);
+      if (!employeeId) return NextResponse.json({ ok: false, message: "Unable to verify the authenticated employee ID for this payslip." }, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
     if (!employeeId) {
       const profile = await getProfile(session.token);
