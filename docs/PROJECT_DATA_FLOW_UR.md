@@ -67,6 +67,7 @@ Session mein email, name, employee ID, upstream token, CSRF value, aur limited a
 | `GET /api/employee/profile` | Browser → Next.js → QuickCheck `/api/Employee/getProfile` | Authenticated employee ka profile |
 | `GET /api/payroll/periods` | Browser → Next.js → QuickCheck `/api/PayrollSalary/getEmployeePayrollPeriods` | Employee ke payroll periods |
 | `GET /api/payroll/payslip?periodId=...` | Browser/iframe → Next.js → QuickCheck `/api/PayrollSalary/getPayslipJS` | Selected period aur current employee ID ki HTML payslip |
+| `GET /api/login-activity` | Authorized browser → Next.js → Upstash Redis | Pichhle 24 ghanton ke login records; server session aur viewer email verify hote hain |
 
 Protected API calls session-cookie token server se read karte hain. Check-in/check-out mein CSRF aur same-origin verification bhi hai. `getAttendanceLocations` se branch id verify hoti hai, aur coordinates server par selected assigned branch se resolve hote hain; browser arbitrary coordinates bhejne ka source nahi.
 
@@ -81,32 +82,17 @@ Protected API calls session-cookie token server se read karte hain. Check-in/che
 
 **Important:** final authority QuickCheck ka raw response hai. Agar QuickCheck scheduled start aur actual punch ko same field/key mein bina separate flag ke bhejta hai, to app unko har case mein yaqini taur par distinguish nahi kar sakti. Aise field-name/response example se normalization ko aur precise karna hoga.
 
-## 6. Login Tracking aur employee list: browser-only data
+## 6. Centralized Login Activity (Upstash Redis)
 
-Login Tracking component [`components/login-audit.tsx`](../components/login-audit.tsx) hai, aur storage/expiry helpers [`lib/browser-login-tracking.ts`](../lib/browser-login-tracking.ts) mein hain.
+Login Activity dashboard component [`components/login-audit.tsx`](../components/login-audit.tsx) aur Redis storage helper [`lib/login-activity-store.ts`](../lib/login-activity-store.ts) use karti hai.
 
-### Successful login ka flow
+1. [`app/api/auth/login/route.ts`](../app/api/auth/login/route.ts) pehle QuickCheck `login()` se credentials verify karta hai. Sirf returned authenticated token ke baad server event save karta hai.
+2. Redis event mein sirf normalized employee email aur UTC ISO login timestamp hota hai. Password, JWT, name aur employee ID record mein nahi aate.
+3. Har event Redis key ko 24-hour TTL milta hai; API read result ko bhi timestamp ke mutabiq pichhle 24 hours tak filter karti hai. UI timestamp ko `Asia/Karachi` mein date/time ke taur par dikhati hai.
+4. [`GET /api/login-activity`](../app/api/login-activity/route.ts) har request par encrypted server session check karta hai. Sirf authenticated `asifaman0939@gmail.com` ko records deta hai; unauthenticated request ko `401` aur doosre employees ko `403` milta hai. API mein write/delete operation nahi hai.
+5. Dashboard section isi authorized account ke liye render hota hai; client-side check security boundary nahi. Actual records access server API enforce karti hai.
 
-1. Login form pehle server API se QuickCheck authentication confirm karwata hai.
-2. Sirf successful response ke baad browser entered email ko normalize karta hai.
-3. Browser `localStorage` mein employee allowlist dekhta hai. Email listed aur enabled ho tabhi login event save hota hai.
-4. Event mein email aur ISO timestamp hota hai; UI timestamp ko `Asia/Karachi` mein format aur date filter karti hai.
-5. Old/invalid timestamps next load/update par prune kiye jate hain; 24 ghante se purane events hata diye jate hain.
-
-### Kahan store hota hai
-
-- Authorized email settings key browser `localStorage` mein `quickcheck:tracking:employees:v1` hai.
-- Login events key browser `localStorage` mein `quickcheck:tracking:logins:v1` hai.
-- Login event/API endpoint server par nahi bheja jata; old server-side login audit API aur process-memory tracker remove kiye gaye hain.
-- Employee ka email/password normal authentication ke liye phir bhi Next.js login API aur QuickCheck tak jata hai. Yeh authentication request hai, login-history record upload nahi.
-
-### Browser-only limitations
-
-- Data sirf usi browser profile/device mein hota hai jahan event record hua. Admin ke browser par doosre employees ke doosre devices ke logins automatically nazar nahi aayenge.
-- Browser user DevTools se localStorage edit/clear kar sakta hai. Is liye browser-side email list secure authorization boundary nahi; yeh local convenience/tracking list hai.
-- Browser band ho to JavaScript cleanup nahi chal sakti. 24-hour expiry ke baad data next time section/load/update par delete hota hai, browser band hone ke dauran exact second par nahi.
-- Private browsing, storage restrictions, user-cleared data, ya browser/device change se entries unavailable ho sakti hain.
-- Current server-rendered dashboard section ek existing authorized account check ke peeche dikhaya jata hai. Browser allowlist ko backend security ke taur par treat nahi karna chahiye.
+Vercel project par Upstash Redis integration connect honi chahiye. Is se `UPSTASH_REDIS_REST_URL` aur `UPSTASH_REDIS_REST_TOKEN` server environment variables milte hain; inhein `NEXT_PUBLIC_` prefix na dein. Events centralized Redis mein hain, is liye authorized viewer ko same activity har device/browser par milti hai.
 
 ## 7. Payroll aur profile data flow
 
@@ -126,9 +112,7 @@ Login Tracking component [`components/login-audit.tsx`](../components/login-audi
 ## 9. Abhi is project mein kya nahi hai
 
 - Manual attendance ko kisi **doosre employee** ke liye QuickCheck mein mark karne ka verified admin API contract nahi. Current endpoint authenticated employee token aur mobile check-in/out request hai. Is liye doosre employee ke liye manual attendance implement nahi ki gayi.
-- Automatic/scheduled attendance, cron runner, nayi database, permanent login history, ya external storage nahi hai.
-- Browser-side employee list ka update sirf current browser mein rahega; central organization-wide allowlist nahi.
-- Daily/weekly/monthly cross-employee admin reports ya export from centralized records nahi, kyunki login records server/external storage par bheje hi nahi jate.
+- Login Activity sirf last 24 hours ka temporary centralized record set hai; long-term retention ya reporting/export nahi.
 
 Manual attendance ko add karne se pehle QuickCheck ka official admin endpoint, target employee field, authentication model, supported request body, aur successful/error response example chahiye. API contract ke baghair endpoint/parameters invent karna ya employee-token protection bypass karna unsafe hoga.
 
@@ -139,6 +123,8 @@ Manual attendance ko add karne se pehle QuickCheck ka official admin endpoint, t
 | `QUICKCHECK_BASE_URL` | QuickCheck upstream base URL; server-only |
 | `SESSION_SECRET` | Encrypted employee session aur signed portal access cookie; minimum 32 characters |
 | `PORTAL_ACCESS_PASSWORD` | Shared portal access gate password; server-only |
+| `UPSTASH_REDIS_REST_URL` | Vercel Upstash Redis REST endpoint; server-only |
+| `UPSTASH_REDIS_REST_TOKEN` | Vercel Upstash Redis credential; server-only |
 
 Local setup example [`../.env.example`](../.env.example) mein hai. Production secret values sirf hosting ke server environment settings mein rahni chahiye.
 
