@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { readJsonResponse } from "@/lib/client-response";
-import { CalendarDays, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -94,12 +95,14 @@ function attendanceStatus(record: AttendanceRecord) {
 }
 function title(key: string) { return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " "); }
 
-export function AttendanceHistory({ refreshKey = 0 }: { refreshKey?: number }) {
+export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { refreshKey?: number; summaryOnly?: boolean }) {
   const [month, setMonth] = useState("");
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
 
   useEffect(() => {
     const refresh = () => setReload((value) => value + 1);
@@ -151,11 +154,25 @@ export function AttendanceHistory({ refreshKey = 0 }: { refreshKey?: number }) {
   const known = [dateField, checkInField, checkOutField, /status/i];
   const extras = Array.from(new Set(records.flatMap((record) => Object.keys(record).filter((key) => !known.some((pattern) => pattern.test(key))))));
   const monthLabel = month ? new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "current month";
+  const pageCount = Math.max(1, Math.ceil(records.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pagedRecords = records.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  if (summaryOnly) return <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
+    <CardHeader><CardDescription>{monthLabel} overview</CardDescription><CardTitle className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Attendance summary</CardTitle></CardHeader>
+    <CardContent className="space-y-4">
+      {loading ? <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading attendance summary…</div> : error ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div> : <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Summary label="Present days" value={stats.present} tone="text-emerald-700" /><Summary label="Absent days" value={stats.absent} tone="text-red-700" /><Summary label="Late days" value={stats.late} tone="text-amber-700" /><Summary label="Pay-cut days (explicit API data)" value={stats.payCut} tone="text-slate-700" /></div>
+        <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border bg-card p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-in</p><p className="mt-2 text-xl font-bold tabular-nums text-emerald-700">{todayCheckIn}</p></div><div className="rounded-2xl border bg-card p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-out</p><p className="mt-2 text-xl font-bold tabular-nums text-primary">{todayCheckOut}</p></div></div>
+      </>}
+      <Button asChild variant="outline"><Link href="/attendance">View attendance history<ArrowRight className="h-4 w-4" /></Link></Button>
+    </CardContent>
+  </Card>;
 
   return <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 border-b bg-muted/20">
       <div><CardDescription>Attendance summary and daily records</CardDescription><CardTitle className="mt-1 flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Attendance history</CardTitle></div>
-      <div className="flex w-full items-center gap-2 sm:w-auto"><label className="min-w-0 flex-1 sm:flex-none"><span className="sr-only">Select attendance month</span><input type="month" value={month} max={currentMonth()} onChange={(event) => setMonth(event.target.value)} className="h-10 w-full min-w-0 rounded-xl border bg-background px-3 sm:w-auto" /></label><Button type="button" variant="outline" size="sm" className="shrink-0" disabled={loading} onClick={() => setReload((value) => value + 1)} aria-label="Refresh attendance history">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button></div>
+      <div className="flex w-full items-center gap-2 sm:w-auto"><label className="min-w-0 flex-1 sm:flex-none"><span className="sr-only">Select attendance month</span><input type="month" value={month} max={currentMonth()} onChange={(event) => { setPage(1); setMonth(event.target.value); }} className="h-10 w-full min-w-0 rounded-xl border bg-background px-3 sm:w-auto" /></label><Button type="button" variant="outline" size="sm" className="shrink-0" disabled={loading} onClick={() => setReload((value) => value + 1)} aria-label="Refresh attendance history">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button></div>
     </CardHeader>
     <CardContent className="space-y-5 p-5 sm:p-6">
       {loading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading {monthLabel} attendance…</div> : error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Retry</Button></div> : <>
@@ -171,7 +188,7 @@ export function AttendanceHistory({ refreshKey = 0 }: { refreshKey?: number }) {
         </div>
         <p className="text-xs text-muted-foreground">Office hours are 9:10 AM–7:00 PM. Future dates, holidays, weekly offs, weekends, rest days, and approved leave are excluded from absent totals. “Not absent” is never counted as absent. A present day is counted late only when its earliest check-in is after 9:10 AM. Totals count unique attendance dates, not duplicate rows. Days missing from QuickCheck’s response are not inferred.</p>
         <section className="rounded-2xl border bg-muted/10 p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Pay-cut and deduction API data</h3><p className="mt-1 text-xs text-muted-foreground">Exact deduction-related fields returned by QuickCheck for the selected month.</p></div><Badge>{deductionDetails.length} field{deductionDetails.length === 1 ? "" : "s"}</Badge></div>{deductionDetails.length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">QuickCheck attendance API returned no explicit pay-cut, deduction, unpaid, fine, or penalty fields for {monthLabel}. A zero summary is therefore not a payroll confirmation.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">API field</th><th className="px-3 py-2 font-semibold">API value</th></tr></thead><tbody>{deductionDetails.map((detail, index) => <tr key={`${detail.date}-${detail.field}-${index}`} className="border-b last:border-0"><td className="whitespace-nowrap px-3 py-3">{detail.date}</td><td className="px-3 py-3 font-medium">{title(detail.field)}</td><td className="px-3 py-3">{text(detail.value)}</td></tr>)}</tbody></table></div>}</section>
-        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {monthLabel}.</div> : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Status</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{records.map((record, index) => <tr key={String(record.Id ?? record.id ?? index)} className="border-b last:border-0 hover:bg-muted/30"><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkInField)}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkOutField)}</td><td className="whitespace-nowrap px-4 py-3"><Badge>{attendanceStatus(record)}</Badge></td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>)}</tbody></table></div>}
+        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {monthLabel}.</div> : <><div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Status</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{pagedRecords.map((record, index) => <tr key={String(record.Id ?? record.id ?? (currentPage - 1) * pageSize + index)} className="border-b last:border-0 hover:bg-muted/30"><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkInField)}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkOutField)}</td><td className="whitespace-nowrap px-4 py-3"><Badge>{attendanceStatus(record)}</Badge></td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>)}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><p className="text-sm text-muted-foreground">Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, records.length)} of {records.length} records</p><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="h-4 w-4" />Previous</Button><span className="text-sm tabular-nums">Page {currentPage} of {pageCount}</span><Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div></>}
       </>}
     </CardContent>
   </Card>;

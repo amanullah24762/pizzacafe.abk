@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { quickCheckEnv } from "@/lib/env";
 import { readSession } from "@/lib/session";
+import { hasPrivateFeatureUnlock, isPrivateFeatureOwner } from "@/lib/private-feature-gate";
 
 const allowedImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"]);
 
@@ -14,6 +15,7 @@ function resolveAssetUrl(source: string, base: URL) {
 export async function GET(request: NextRequest) {
   const session = await readSession();
   if (!session) return new NextResponse(null, { status: 401 });
+  if (isPrivateFeatureOwner(session.email) && !(await hasPrivateFeatureUnlock(session.csrf))) return NextResponse.json({ ok: false, message: "Private feature password required." }, { status: 401, headers: { "Cache-Control": "no-store" } });
   const source = request.nextUrl.searchParams.get("url");
   if (!source || source.length > 2048) return new NextResponse(null, { status: 400 });
 

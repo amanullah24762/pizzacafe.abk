@@ -7,6 +7,54 @@
   .dark { --background: 222 47% 7%; --foreground: 210 40% 98%; --card: 222 42% 10%; --card-foreground: 210 40% 98%; --primary: 217 91% 60%; --primary-foreground: 222 47% 11%; --muted: 217 33% 17%; --muted-foreground: 215 20% 65%; --border: 217 33% 18%; --destructive: 0 63% 45%; --destructive-foreground: 210 40% 98%; }
   * { @apply border-border; }
   html { @apply min-w-0; }
-  body { @apply min-w-0 overflow-x-hidden bg-background text-foreground antialiased; }
+  body { @apply min-w-0 overflow-x-hidden bg-background text-foreground antialiased; background-image: radial-gradient(ellipse at 8% 0%, hsl(199 89% 48% / 0.08), transparent 30rem), radial-gradient(ellipse at 92% 14%, hsl(221 83% 53% / 0.06), transparent 28rem); background-attachment: fixed; }
   button, a, input, select { -webkit-tap-highlight-color: transparent; }
+}
+
+@keyframes portal-card-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes portal-page-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.portal-card {
+  transition: border-color 220ms ease, box-shadow 220ms ease, transform 220ms ease, background-color 220ms ease;
+}
+
+.portal-card:hover {
+  border-color: hsl(190 90% 55% / 0.55);
+  box-shadow: 0 0 0 1px hsl(190 90% 55% / 0.12), 0 0 22px hsl(190 90% 55% / 0.12);
+}
+
+.portal-button:not(:disabled):hover {
+  box-shadow: 0 0 16px hsl(190 90% 55% / 0.2);
+}
+
+.portal-button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.portal-nav-link {
+  transition: color 180ms ease, background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.portal-nav-link:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 14px hsl(190 90% 55% / 0.12);
+}
+
+.min-h-screen.bg-slate-50 { background-color: transparent; }
+.dark .min-h-screen.dark\:bg-slate-950 { background-color: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+  main { animation: portal-page-enter 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .portal-card { animation: portal-card-enter 420ms ease-out both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

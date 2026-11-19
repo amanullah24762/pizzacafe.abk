@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import type { LoginDeviceMetadata } from "@/lib/login-device";
 
 const redis = Redis.fromEnv();
 const INDEX_KEY = "quickcheck:login-activity:index:v1";
@@ -6,12 +7,12 @@ const EVENT_KEY_PREFIX = "quickcheck:login-activity:event:v1:";
 const RETENTION_SECONDS = 24 * 60 * 60;
 const AUTHORIZED_VIEWER = "asifaman0939@gmail.com";
 
-export type LoginActivityRecord = { email: string; loggedInAt: string };
+export type LoginActivityRecord = { email: string; loggedInAt: string } & Partial<LoginDeviceMetadata>;
 
-export async function recordSuccessfulLogin(email: string, now = new Date()) {
+export async function recordSuccessfulLogin(email: string, device: LoginDeviceMetadata, now = new Date()) {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail) throw new Error("Cannot record login without an employee email.");
-  const record: LoginActivityRecord = { email: normalizedEmail, loggedInAt: now.toISOString() };
+  const record: LoginActivityRecord = { email: normalizedEmail, loggedInAt: now.toISOString(), ...device };
   const id = crypto.randomUUID();
   const pipeline = redis.pipeline();
   pipeline.set(`${EVENT_KEY_PREFIX}${id}`, JSON.stringify(record), { ex: RETENTION_SECONDS });
@@ -42,7 +43,12 @@ export async function getRecentLoginActivity(now = Date.now()): Promise<LoginAct
       const loggedInAt = typeof record.loggedInAt === "string" ? record.loggedInAt : "";
       const timestamp = loggedInAt ? new Date(loggedInAt).getTime() : NaN;
       if (!email.includes("@") || !Number.isFinite(timestamp) || timestamp <= cutoff || timestamp > now) return [];
-      return [{ email, loggedInAt }];
+      const deviceType = record.deviceType === "Desktop" || record.deviceType === "Mobile" || record.deviceType === "Tablet" ? record.deviceType : undefined;
+      const deviceDescription = typeof record.deviceDescription === "string" ? record.deviceDescription.slice(0, 100) : undefined;
+      const operatingSystem = typeof record.operatingSystem === "string" ? record.operatingSystem.slice(0, 80) : undefined;
+      const browser = typeof record.browser === "string" ? record.browser.slice(0, 50) : undefined;
+      const browserVersion = typeof record.browserVersion === "string" ? record.browserVersion.slice(0, 30) : undefined;
+      return [{ email, loggedInAt, ...(deviceType ? { deviceType } : {}), ...(deviceDescription ? { deviceDescription } : {}), ...(operatingSystem ? { operatingSystem } : {}), ...(browser ? { browser } : {}), ...(browserVersion ? { browserVersion } : {}) }];
     } catch {
       return [];
     }

@@ -5,6 +5,7 @@ import { writeSession } from "@/lib/session";
 import { clientKey, hasSameOrigin, rateLimit } from "@/lib/security";
 import { jsonError } from "@/lib/api-response";
 import { recordSuccessfulLogin } from "@/lib/login-activity-store";
+import { parseLoginDevice } from "@/lib/login-device";
 
 const schema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(256) });
 
@@ -16,7 +17,8 @@ export async function POST(request: NextRequest) {
   try {
     const token = await login(parsed.data.email, parsed.data.password);
     const name = nameFromToken(token); const employeeId = employeeIdFromToken(token); const email = parsed.data.email.toLowerCase();
-    await recordSuccessfulLogin(email);
+    const device = parseLoginDevice(request.headers.get("user-agent") ?? "");
+    await recordSuccessfulLogin(email, device);
     await writeSession({ email, name, employeeId, token, csrf: crypto.randomUUID(), attendanceState: "not_checked_in" });
     return NextResponse.json({ ok: true, redirectTo: "/dashboard" });
   } catch (error) {

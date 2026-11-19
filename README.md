@@ -9,9 +9,12 @@ Configure `.env.local` using `.env.example`:
 - `QUICKCHECK_BASE_URL`: existing QuickCheck server base URL.
 - `SESSION_SECRET`: at least 32 characters; used to encrypt the session cookie.
 - `PORTAL_ACCESS_PASSWORD`: shared first-screen portal password. Keep it configured on your hosting server and never expose it to browser code.
+- `PRIVATE_FEATURES_PASSWORD`: server-only password for Login Activity and the authorized owner's personal payslip. Set it in Vercel's environment settings for each required deployment environment; never commit its value or expose it to browser code. The private unlock expires after 15 minutes.
 - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: server-only credentials supplied by the Vercel Upstash Redis integration for centralized login activity. Never add a `NEXT_PUBLIC_` prefix.
 
 For a deployed environment, set `SESSION_SECRET` in the hosting provider's environment settings for the Production deployment (and Preview if required), then redeploy. This secret is required both for the portal access cookie and employee session encryption; it must not be empty or hard-coded in source. If the access screen reports that portal access is not configured, this deployment variable is missing or shorter than 32 characters.
+
+Set `PRIVATE_FEATURES_PASSWORD` directly in Vercel's server environment settings (Production and any other environments you use), then redeploy. Do not put its value in source control, a `NEXT_PUBLIC_` variable, or browser storage.
 
 ## Connected endpoints
 
