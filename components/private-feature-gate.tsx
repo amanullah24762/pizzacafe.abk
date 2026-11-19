@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { LockKeyhole, Loader2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, LockKeyhole, Loader2, ShieldAlert } from "lucide-react";
 import { readJsonResponse } from "@/lib/client-response";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,25 +66,30 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
     }
   }
 
-  if (checking) return <Card className="mx-auto w-full max-w-xl"><CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Checking protected access…</CardContent></Card>;
+  if (checking) return <Card className="mx-auto w-full max-w-xl border-red-950 bg-[#101114] text-white"><CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-300"><Loader2 className="h-4 w-4 animate-spin text-red-500" />Checking restricted clearance…</CardContent></Card>;
   if (unlocked) return <>{children}</>;
 
-  return <Card className="mx-auto w-full max-w-xl overflow-hidden border-primary/20">
-    <div className="h-1 bg-gradient-to-r from-primary via-cyan-400 to-primary" />
-    <CardHeader>
-      <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" /></div>
-      <CardTitle className="flex items-center gap-2"><LockKeyhole className="h-5 w-5 text-primary" />{title}</CardTitle>
-      <CardDescription>{description}</CardDescription>
+  return <Card className="relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-red-950 bg-[#101114] text-white shadow-[0_24px_100px_rgba(127,29,29,.3)] motion-safe:animate-danger-pulse sm:rounded-3xl">
+    <div className="h-1.5 bg-gradient-to-r from-red-950 via-red-600 to-red-950" />
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.06] [background-image:linear-gradient(rgba(248,113,113,.6)_1px,transparent_1px),linear-gradient(90deg,rgba(248,113,113,.6)_1px,transparent_1px)] [background-size:34px_34px] motion-safe:animate-grid-drift" />
+    <CardHeader className="relative space-y-4">
+      <div className="flex items-center justify-between gap-3"><div className="flex h-12 w-12 items-center justify-center rounded-xl border border-red-800/70 bg-red-950/50 text-red-400"><ShieldAlert className="h-6 w-6 motion-safe:animate-danger-flicker" /></div><span className="inline-flex items-center gap-2 rounded-full border border-red-900/80 bg-red-950/50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-red-300"><span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />Restricted</span></div>
+      <div><p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[.28em] text-red-400">Security checkpoint // 02</p><CardTitle className="flex items-center gap-2 text-xl font-black text-red-50 sm:text-2xl"><LockKeyhole className="h-5 w-5 shrink-0 text-red-500" />{title}</CardTitle></div>
+      <CardDescription className="text-sm leading-6 text-zinc-300">{description}</CardDescription>
     </CardHeader>
-    <CardContent>
+    <CardContent className="relative">
+      <div className="mb-5 overflow-hidden rounded-xl border border-red-900/80 bg-black/70 font-mono text-xs shadow-[inset_0_0_24px_rgba(127,29,29,.2)]">
+        <div className="flex items-center justify-between border-b border-red-950 px-3 py-2 text-[9px] font-bold uppercase tracking-[.2em] text-red-400"><span>Intrusion monitor · simulation</span><span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />Live</span></div>
+        <div aria-hidden="true" className="space-y-1.5 p-3 text-[10px] leading-4 sm:text-xs"><p className="text-red-300 motion-safe:animate-danger-flicker">&gt; RESTRICTED DATA DETECTED</p><p className="text-zinc-500">&gt; Identity verification required<span className="ml-1 inline-block h-3 w-1.5 animate-pulse bg-red-500 align-middle" /></p><div className="mt-2 flex h-1 overflow-hidden rounded-full bg-red-950"><span className="w-2/3 animate-pulse bg-gradient-to-r from-red-950 via-red-500 to-red-950" /></div></div>
+      </div>
       <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) { setPassword(""); setError(""); } }}>
-        <Button type="button" variant="destructive" className="w-full" onClick={() => { setError(""); setDialogOpen(true); }}><LockKeyhole className="h-4 w-4" />Dangerous View</Button>
-        <DialogContent>
-          <div className="space-y-2 pr-6"><DialogTitle className="text-xl font-bold">Unlock protected view</DialogTitle><DialogDescription>Enter the private feature password to continue. Access expires automatically after 15 minutes.</DialogDescription></div>
+        <Button type="button" variant="destructive" className="h-12 w-full rounded-xl bg-red-600 text-base font-black uppercase tracking-wide shadow-[0_0_24px_rgba(220,38,38,.22)] hover:bg-red-500 motion-safe:animate-danger-pulse" onClick={() => { setError(""); setDialogOpen(true); }}><AlertTriangle className="h-5 w-5" />Dangerous View</Button>
+        <DialogContent className="border-red-900 bg-[#101114] text-white shadow-[0_24px_100px_rgba(127,29,29,.55)]">
+          <div className="space-y-3 pr-6"><p className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[.25em] text-red-400"><AlertTriangle className="h-4 w-4" />Authorized personnel only</p><DialogTitle className="text-2xl font-black uppercase tracking-tight text-red-50">Unlock restricted view</DialogTitle><DialogDescription className="text-sm leading-6 text-zinc-300">Enter the private feature password to proceed. Clearance automatically expires after 15 minutes.</DialogDescription></div>
           <form onSubmit={unlock} className="mt-5 space-y-4">
-            <div className="space-y-2"><Label htmlFor="private-feature-password">Private feature password</Label><Input id="private-feature-password" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} disabled={submitting} /></div>
-            {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-            <Button type="submit" disabled={submitting || !password} className="w-full">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}{submitting ? "Verifying…" : "Unlock feature"}</Button>
+            <div className="space-y-2"><Label htmlFor="private-feature-password" className="text-zinc-200">Security password</Label><Input id="private-feature-password" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} disabled={submitting} className="border-red-950 bg-black/50 text-white focus-visible:ring-red-600" /></div>
+            {error && <p role="alert" className="rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{error}</p>}
+            <Button type="submit" variant="destructive" disabled={submitting || !password} className="w-full bg-red-600 font-bold uppercase tracking-wide hover:bg-red-500">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}{submitting ? "Verifying clearance…" : "Verify & enter"}</Button>
           </form>
         </DialogContent>
       </Dialog>
