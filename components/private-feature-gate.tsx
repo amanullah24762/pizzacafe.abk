@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { AlertTriangle, LockKeyhole, Loader2, ShieldAlert } from "lucide-react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { AlertTriangle, Eye, EyeOff, LockKeyhole, Loader2, ShieldAlert } from "lucide-react";
 import { readJsonResponse } from "@/lib/client-response";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +13,8 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
   const [unlocked, setUnlocked] = useState(false);
   const [checking, setChecking] = useState(true);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const unlockedRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -25,12 +27,22 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
         const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to check private feature access.");
         if (active) {
-          setUnlocked(result.unlocked === true);
-          if (!result.unlocked) setPassword("");
+          const nextUnlocked = result.unlocked === true;
+          if (unlockedRef.current && !nextUnlocked) {
+              setPassword("");
+              setShowPassword(false);
+          }
+          unlockedRef.current = nextUnlocked;
+          setUnlocked(nextUnlocked);
           setError("");
         }
       } catch (cause) {
         if (active) {
+          if (unlockedRef.current) {
+              setPassword("");
+              setShowPassword(false);
+          }
+          unlockedRef.current = false;
           setUnlocked(false);
           setError(cause instanceof Error ? cause.message : "Unable to check private feature access.");
         }
@@ -57,6 +69,8 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
       const result = await readJsonResponse(response);
       if (!response.ok || !result.ok) throw new Error(result.message || "Unable to unlock this feature.");
       setPassword("");
+      setShowPassword(false);
+      unlockedRef.current = true;
       setUnlocked(true);
       setDialogOpen(false);
     } catch (cause) {
@@ -87,7 +101,7 @@ export function PrivateFeatureGate({ title, description, children }: { title: st
         <DialogContent className="border-red-900 bg-[#101114] text-white shadow-[0_24px_100px_rgba(127,29,29,.55)]">
           <div className="space-y-3 pr-6"><p className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[.25em] text-red-400"><AlertTriangle className="h-4 w-4" />Authorized personnel only</p><DialogTitle className="text-2xl font-black uppercase tracking-tight text-red-50">Unlock restricted view</DialogTitle><DialogDescription className="text-sm leading-6 text-zinc-300">Enter the private feature password to proceed. Clearance automatically expires after 15 minutes.</DialogDescription></div>
           <form onSubmit={unlock} className="mt-5 space-y-4">
-            <div className="space-y-2"><Label htmlFor="private-feature-password" className="text-zinc-200">Security password</Label><Input id="private-feature-password" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} disabled={submitting} className="border-red-950 bg-black/50 text-white focus-visible:ring-red-600" /></div>
+            <div className="space-y-2"><Label htmlFor="private-feature-password" className="text-zinc-200">Security password</Label><div className="relative"><Input id="private-feature-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} disabled={submitting} className="border-red-950 bg-black/50 pr-12 text-white focus-visible:ring-red-600" /><button type="button" onClick={() => setShowPassword((visible) => !visible)} disabled={submitting} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-md text-zinc-400 transition hover:bg-red-950/60 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
             {error && <p role="alert" className="rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{error}</p>}
             <Button type="submit" variant="destructive" disabled={submitting || !password} className="w-full bg-red-600 font-bold uppercase tracking-wide hover:bg-red-500">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}{submitting ? "Verifying clearance…" : "Verify & enter"}</Button>
           </form>
