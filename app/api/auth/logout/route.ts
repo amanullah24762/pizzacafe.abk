@@ -3,12 +3,9 @@ import { clearSession, readSession, validCsrf } from "@/lib/session";
 import { hasSameOrigin } from "@/lib/security";
 import { jsonError } from "@/lib/api-response";
 import { quickCheckEnv } from "@/lib/env";
-import { ACCESS_COOKIE } from "@/lib/access-gate";
 
 function loggedOutResponse(upstreamLogoutConfirmed: boolean, message: string) {
-  const response = NextResponse.json({ ok: true, upstreamLogoutConfirmed, message });
-  response.cookies.set(ACCESS_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: new Date(0) });
-  return response;
+  return NextResponse.json({ ok: true, upstreamLogoutConfirmed, message });
 }
 
 export async function POST(request: NextRequest) {
