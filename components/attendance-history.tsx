@@ -38,12 +38,17 @@ function isAbsent(record: AttendanceRecord) {
   const statuses = Object.entries(record)
     .filter(([key, value]) => /status|attendance.?type|day.?type/i.test(key) && value !== undefined && value !== null)
     .map(([, value]) => String(value).trim().toLowerCase());
-  if (statuses.some((status) => /holiday|weekly.?off|weekend|rest.?day|approved.?leave|on.?leave|paid.?leave|unpaid.?leave/.test(status))) return false;
+  if (statuses.some((status) => /holiday|weekly.?off|weekend|rest.?day|day.?off|off.?day|approved.?leave|on.?leave|paid.?leave|unpaid.?leave/.test(status))) return false;
   const explicitlyAbsent = statuses.some((status) =>
     !/not.?absent|present/.test(status) && /^(?:absent|a|absent\s*[-–:].+)$/.test(status),
   );
   const flag = Object.entries(record).find(([key]) => /^(?:is.?absent|absent.?flag)$/i.test(key));
   return explicitlyAbsent || Boolean(flag && truthy(flag[1]));
+}
+function isDayOff(record: AttendanceRecord) {
+  return Object.entries(record)
+    .filter(([key, value]) => /status|attendance.?type|day.?type/i.test(key) && value !== undefined && value !== null)
+    .some(([, value]) => /holiday|weekly.?off|weekend|rest.?day|day.?off|off.?day/i.test(String(value).trim().toLowerCase()));
 }
 function timeInMinutes(value: string) {
   const normalized = value.trim();
@@ -64,6 +69,28 @@ function timeInMinutes(value: string) {
   const hour = Number(parts.find((part) => part.type === "hour")?.value);
   const minute = Number(parts.find((part) => part.type === "minute")?.value);
   return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null;
+}
+function time12Hour(value: string) {
+  if (value === "—") return value;
+  const clock = value.match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i) ?? value.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);
+  if (!clock) return value;
+  let hour = Number(clock[1]);
+  const minute = clock[2];
+  const suppliedMeridiem = clock[3]?.toUpperCase();
+  if (suppliedMeridiem) return `${hour}:${minute} ${suppliedMeridiem}`;
+  const meridiem = hour >= 12 ? "PM" : "AM";
+  hour %= 12;
+  if (hour === 0) hour = 12;
+  return `${hour}:${minute} ${meridiem}`;
+}
+function workedTime(record: AttendanceRecord) {
+  const checkIn = timeFor(record, checkInField);
+  const checkOut = timeFor(record, checkOutField);
+  const start = checkIn === "—" ? null : timeInMinutes(checkIn);
+  const end = checkOut === "—" ? null : timeInMinutes(checkOut);
+  if (start === null || end === null) return "—";
+  const minutes = end >= start ? end - start : (24 * 60 - start) + end;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 function isLate(record: AttendanceRecord) {
   const checkIn = timeFor(record, checkInField);
@@ -87,22 +114,41 @@ function payCutDays(record: AttendanceRecord) {
 const deductionField = /pay.?cut|salary.?cut|deduct|unpaid|fine|penalty/i;
 function attendanceStatus(record: AttendanceRecord) {
   const explicit = valueFor(record, /status/i);
-  if (explicit !== "—") return explicit;
+  if (isDayOff(record)) return explicit === "—" ? "Day Off" : explicit;
   if (isAbsent(record)) return "Absent";
   if (isLate(record)) return "Late";
   if (isPresent(record)) return "Present";
+  if (explicit !== "—") return explicit;
   return "—";
+}
+type AttendanceFilter = "all" | "present" | "late" | "absent" | "dayOff";
+function matchesFilter(record: AttendanceRecord, filter: AttendanceFilter) {
+  if (filter === "all") return true;
+  if (filter === "dayOff") return isDayOff(record);
+  if (filter === "absent") return isAbsent(record);
+  if (filter === "late") return isPresent(record) && isLate(record);
+  return !isAbsent(record);
+}
+function statusClasses(record: AttendanceRecord) {
+  if (isDayOff(record)) return { badge: "attendance-badge-day-off", row: "attendance-row-day-off" };
+  if (isAbsent(record)) return { badge: "attendance-badge-absent", row: "attendance-row-absent" };
+  if (isLate(record)) return { badge: "attendance-badge-late", row: "attendance-row-late" };
+  if (isPresent(record)) return { badge: "attendance-badge-present", row: "attendance-row-present" };
+  return { badge: "", row: "hover:bg-muted/30" };
 }
 function title(key: string) { return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " "); }
 
 export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { refreshKey?: number; summaryOnly?: boolean }) {
   const [month, setMonth] = useState("");
+  const [cycle, setCycle] = useState<"calendar" | "payroll">("calendar");
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const [filter, setFilter] = useState<AttendanceFilter>("all");
+  const [pageSize, setPageSize] = useState(10);
+  const [locationNames, setLocationNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const refresh = () => setReload((value) => value + 1);
@@ -112,9 +158,28 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
 
   useEffect(() => {
     let active = true;
+    void fetch("/api/attendance/locations", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await readJsonResponse(response);
+        if (!response.ok || !result.ok || !Array.isArray(result.locations)) return [];
+        return result.locations as Array<{ id?: unknown; name?: unknown }>;
+      })
+      .then((locations) => {
+        if (!active) return;
+        setLocationNames(Object.fromEntries(locations.flatMap((location) =>
+          location.id !== undefined && location.name !== undefined ? [[String(location.id), String(location.name)]] : [],
+        )));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     if (!month) { setMonth(currentMonth()); return () => { active = false; }; }
     setLoading(true); setError("");
-    void fetch(`/api/attendance/history?month=${encodeURIComponent(month)}`, { cache: "no-store" })
+    const query = new URLSearchParams({ month, cycle: summaryOnly ? "calendar" : cycle });
+    void fetch(`/api/attendance/history?${query}`, { cache: "no-store" })
       .then(async (response) => {
         const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load attendance history.");
@@ -124,7 +189,7 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
       .catch((cause) => { if (active) { setRecords([]); setError(cause instanceof Error ? cause.message : "Unable to load attendance history."); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [month, refreshKey, reload]);
+  }, [month, cycle, refreshKey, reload, summaryOnly]);
 
   const days = useMemo(() => {
     const grouped = new Map<string, AttendanceRecord[]>();
@@ -137,32 +202,69 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
   }, [records]);
   const today = localDateKey(new Date());
   const countableDays = useMemo(() => days.filter(({ day }) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= today), [days, today]);
-  const stats = useMemo(() => ({
-    present: countableDays.filter(({ items }) => items.some(isPresent)).length,
-    absent: countableDays.filter(({ items }) => items.some(isAbsent) && !items.some(isPresent)).length,
-    late: countableDays.filter(({ items }) => items.some(isPresent) && isLateDay(items)).length,
-    payCut: records.reduce((total, record) => total + payCutDays(record), 0),
-  }), [countableDays, records]);
+  const stats = useMemo(() => {
+    const absent = countableDays.filter(({ items }) => items.some(isAbsent) && !items.some(isPresent)).length;
+    return {
+      total: countableDays.length,
+      present: countableDays.length - absent,
+      absent,
+      late: countableDays.filter(({ items }) => items.some(isPresent) && isLateDay(items)).length,
+      dayOff: countableDays.filter(({ items }) => items.some(isDayOff)).length,
+      payCut: records.reduce((total, record) => total + payCutDays(record), 0),
+    };
+  }, [countableDays, records]);
   const deductionDetails = useMemo(() => records.flatMap((record) =>
     Object.entries(record)
       .filter(([key, value]) => deductionField.test(key) && value !== undefined && value !== null && value !== "")
       .map(([field, value]) => ({ date: recordDate(record), field, value })),
   ), [records]);
   const todayRecords = records.filter((record) => recordDate(record) === today);
-  const todayCheckIn = todayRecords.map((record) => timeFor(record, checkInField)).find((value) => value !== "—") ?? "—";
-  const todayCheckOut = todayRecords.map((record) => timeFor(record, checkOutField)).find((value) => value !== "—") ?? "—";
-  const known = [dateField, checkInField, checkOutField, /status/i];
+  const todayCheckIn = time12Hour(todayRecords.map((record) => timeFor(record, checkInField)).find((value) => value !== "—") ?? "—");
+  const todayCheckOut = time12Hour(todayRecords.map((record) => timeFor(record, checkOutField)).find((value) => value !== "—") ?? "—");
+  const known = [dateField, checkInField, checkOutField, /status/i, /employee.?office.?id/i, /(?:office|branch|location).?name/i, /job.?title.?working.?hours|working.?hours|worked.?hours/i, /^employee.?id$/i, /employee.?name/i, /job.?title.?name|designation/i];
   const extras = Array.from(new Set(records.flatMap((record) => Object.keys(record).filter((key) => !known.some((pattern) => pattern.test(key))))));
+  const officeFor = (record: AttendanceRecord) => {
+    const officeId = valueFor(record, /employee.?office.?id|office.?id|branch.?id|location.?id/i);
+    const recordName = valueFor(record, /office.?name|branch.?name|location.?name|attendance.?location/i);
+    const locationName = recordName !== "—" ? recordName : officeId !== "—" ? locationNames[officeId] : undefined;
+    if (officeId === "—" && !locationName) return "—";
+    return [officeId === "—" ? null : `ID ${officeId}`, locationName ?? "Name unavailable"].filter(Boolean).join(" · ");
+  };
+  const employeeFor = (record: AttendanceRecord) => {
+    const name = valueFor(record, /employee.?name|full.?name/i);
+    const id = valueFor(record, /^employee.?id$|employee.?code/i);
+    if (name === "—" && id === "—") return "—";
+    return [name === "—" ? null : name, id === "—" ? null : `ID ${id}`].filter(Boolean).join(" · ");
+  };
+  const jobTitleFor = (record: AttendanceRecord) => valueFor(record, /job.?title.?name|designation|position.?name/i);
   const monthLabel = month ? new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "current month";
-  const pageCount = Math.max(1, Math.ceil(records.length / pageSize));
+  const payrollRangeLabel = useMemo(() => {
+    if (!month) return "current payroll cycle";
+    const [year, selectedMonth] = month.split("-").map(Number);
+    const start = new Date(year, selectedMonth - 2, 25);
+    const end = new Date(year, selectedMonth - 1, 25);
+    const format = (date: Date) => date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    return `${format(start)} – ${format(end)}`;
+  }, [month]);
+  const selectedRangeLabel = cycle === "payroll" ? payrollRangeLabel : monthLabel;
+  const filteredRecords = useMemo(() => records.filter((record) => matchesFilter(record, filter)), [records, filter]);
+  const filterCounts = useMemo(() => ({
+    all: records.length,
+    present: records.filter((record) => matchesFilter(record, "present")).length,
+    late: records.filter((record) => matchesFilter(record, "late")).length,
+    absent: records.filter((record) => matchesFilter(record, "absent")).length,
+    dayOff: records.filter((record) => matchesFilter(record, "dayOff")).length,
+  }), [records]);
+  const effectivePageSize = pageSize === 0 ? Math.max(filteredRecords.length, 1) : pageSize;
+  const pageCount = Math.max(1, Math.ceil(filteredRecords.length / effectivePageSize));
   const currentPage = Math.min(page, pageCount);
-  const pagedRecords = records.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pagedRecords = filteredRecords.slice((currentPage - 1) * effectivePageSize, currentPage * effectivePageSize);
 
   if (summaryOnly) return <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
     <CardHeader><CardDescription>{monthLabel} overview</CardDescription><CardTitle className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Attendance summary</CardTitle></CardHeader>
     <CardContent className="space-y-4">
       {loading ? <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading attendance summary…</div> : error ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div> : <>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Summary label="Present days" value={stats.present} tone="text-emerald-700" /><Summary label="Absent days" value={stats.absent} tone="text-red-700" /><Summary label="Late days" value={stats.late} tone="text-amber-700" /><Summary label="Pay-cut days (explicit API data)" value={stats.payCut} tone="text-slate-700" /></div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6"><Summary label="Total recorded days" value={stats.total} tone="text-foreground" /><Summary label="Present days" value={stats.present} tone="text-emerald-700" /><Summary label="Absent days" value={stats.absent} tone="text-red-700" /><Summary label="Late days" value={stats.late} tone="text-amber-700" /><Summary label="Day off" value={stats.dayOff} tone="text-blue-700" /><Summary label="Pay-cut days" value={stats.payCut} tone="text-slate-700" /></div>
         <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border bg-card p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-in</p><p className="mt-2 text-xl font-bold tabular-nums text-emerald-700">{todayCheckIn}</p></div><div className="rounded-2xl border bg-card p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-out</p><p className="mt-2 text-xl font-bold tabular-nums text-primary">{todayCheckOut}</p></div></div>
       </>}
       <Button asChild variant="outline"><Link href="/attendance">View attendance history<ArrowRight className="h-4 w-4" /></Link></Button>
@@ -171,24 +273,35 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
 
   return <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 border-b bg-muted/20">
-      <div><CardDescription>Attendance summary and daily records</CardDescription><CardTitle className="mt-1 flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Attendance history</CardTitle></div>
-      <div className="flex w-full items-center gap-2 sm:w-auto"><label className="min-w-0 flex-1 sm:flex-none"><span className="sr-only">Select attendance month</span><input type="month" value={month} max={currentMonth()} onChange={(event) => { setPage(1); setMonth(event.target.value); }} className="h-10 w-full min-w-0 rounded-xl border bg-background px-3 sm:w-auto" /></label><Button type="button" variant="outline" size="sm" className="shrink-0" disabled={loading} onClick={() => setReload((value) => value + 1)} aria-label="Refresh attendance history">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button></div>
+      <div><CardDescription>{cycle === "payroll" ? `Payroll cycle · ${payrollRangeLabel}` : "Attendance summary and daily records"}</CardDescription><CardTitle className="mt-1 flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />{cycle === "payroll" ? "25-to-25 payroll attendance" : "Attendance history"}</CardTitle></div>
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto"><div className="flex rounded-xl border bg-background p-1"><Button type="button" variant={cycle === "calendar" ? "default" : "ghost"} size="sm" onClick={() => { setPage(1); setCycle("calendar"); }}>Monthly attendance</Button><Button type="button" variant={cycle === "payroll" ? "default" : "ghost"} size="sm" onClick={() => { setPage(1); setCycle("payroll"); }}>25-to-25 payroll</Button></div><label className="min-w-0 flex-1 sm:flex-none"><span className="sr-only">Select {cycle === "payroll" ? "payroll ending" : "attendance"} month</span><input type="month" value={month} max={currentMonth()} onChange={(event) => { setPage(1); setMonth(event.target.value); }} className="h-10 w-full min-w-0 rounded-xl border bg-background px-3 sm:w-auto" /></label><Button type="button" variant="outline" size="sm" className="shrink-0" disabled={loading} onClick={() => setReload((value) => value + 1)} aria-label="Refresh attendance history">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button></div>
     </CardHeader>
     <CardContent className="space-y-5 p-5 sm:p-6">
-      {loading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading {monthLabel} attendance…</div> : error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Retry</Button></div> : <>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {loading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading {selectedRangeLabel} attendance…</div> : error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Retry</Button></div> : <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+          <Summary label="Total recorded days" value={stats.total} tone="text-foreground" />
           <Summary label="Present days" value={stats.present} tone="text-emerald-700" />
           <Summary label="Absent days" value={stats.absent} tone="text-red-700" />
           <Summary label="Late days" value={stats.late} tone="text-amber-700" />
-          <Summary label="Pay-cut days (explicit API data)" value={stats.payCut} tone="text-slate-700" />
+          <Summary label="Day off" value={stats.dayOff} tone="text-blue-700" />
+          <Summary label="Pay-cut days" value={stats.payCut} tone="text-slate-700" />
+        </div>
+        <div className="flex flex-wrap gap-2 rounded-2xl border bg-muted/10 p-3" aria-label="Filter attendance records">
+          {([
+            ["all", "All", ""],
+            ["present", "Present", "attendance-filter-present"],
+            ["late", "Late", "attendance-filter-late"],
+            ["absent", "Absent", "attendance-filter-absent"],
+            ["dayOff", "Day Off", "attendance-filter-day-off"],
+          ] as const).map(([value, label, color]) => <Button key={value} type="button" size="sm" variant={filter === value ? "default" : "outline"} className={filter === value ? "" : color} onClick={() => { setFilter(value); setPage(1); }}>{label} <span className="ml-1 tabular-nums opacity-75">{filterCounts[value]}</span></Button>)}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="min-w-0 rounded-2xl border bg-card p-4 shadow-sm"><p className="text-xs font-medium text-muted-foreground">Today’s check-in time</p><p className="mt-2 break-words text-xl font-bold tabular-nums text-emerald-700 sm:text-2xl">{todayCheckIn}</p></div>
           <div className="min-w-0 rounded-2xl border bg-card p-4 shadow-sm"><p className="text-xs font-medium text-muted-foreground">Today’s check-out time</p><p className="mt-2 break-words text-xl font-bold tabular-nums text-primary sm:text-2xl">{todayCheckOut}</p></div>
         </div>
-        <p className="text-xs text-muted-foreground">Office hours are 9:10 AM–7:00 PM. Future dates, holidays, weekly offs, weekends, rest days, and approved leave are excluded from absent totals. “Not absent” is never counted as absent. A present day is counted late only when its earliest check-in is after 9:10 AM. Totals count unique attendance dates, not duplicate rows. Days missing from the attendance service response are not inferred.</p>
+        <p className="text-xs text-muted-foreground">{cycle === "payroll" ? `Payroll attendance covers ${payrollRangeLabel}. ` : ""}Office hours are 9:10 AM–7:00 PM. Future dates, holidays, weekly offs, weekends, rest days, and approved leave are excluded from absent totals. “Not absent” is never counted as absent. A present day is counted late only when its earliest check-in is after 9:10 AM. Totals count unique attendance dates, not duplicate rows. Days missing from the attendance service response are not inferred.</p>
         <section className="rounded-2xl border bg-muted/10 p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Pay-cut and deduction API data</h3><p className="mt-1 text-xs text-muted-foreground">Exact deduction-related fields returned by the attendance service for the selected month.</p></div><Badge>{deductionDetails.length} field{deductionDetails.length === 1 ? "" : "s"}</Badge></div>{deductionDetails.length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">The attendance service returned no explicit pay-cut, deduction, unpaid, fine, or penalty fields for {monthLabel}. A zero summary is therefore not a payroll confirmation.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">API field</th><th className="px-3 py-2 font-semibold">API value</th></tr></thead><tbody>{deductionDetails.map((detail, index) => <tr key={`${detail.date}-${detail.field}-${index}`} className="border-b last:border-0"><td className="whitespace-nowrap px-3 py-3">{detail.date}</td><td className="px-3 py-3 font-medium">{title(detail.field)}</td><td className="px-3 py-3">{text(detail.value)}</td></tr>)}</tbody></table></div>}</section>
-        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {monthLabel}.</div> : <><div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Status</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{pagedRecords.map((record, index) => <tr key={String(record.Id ?? record.id ?? (currentPage - 1) * pageSize + index)} className="border-b last:border-0 hover:bg-muted/30"><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkInField)}</td><td className="whitespace-nowrap px-4 py-3">{timeFor(record, checkOutField)}</td><td className="whitespace-nowrap px-4 py-3"><Badge>{attendanceStatus(record)}</Badge></td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>)}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><p className="text-sm text-muted-foreground">Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, records.length)} of {records.length} records</p><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="h-4 w-4" />Previous</Button><span className="text-sm tabular-nums">Page {currentPage} of {pageCount}</span><Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div></>}
+        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {selectedRangeLabel}.</div> : filteredRecords.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No {filter === "dayOff" ? "day off" : filter} records found for {selectedRangeLabel}.</div> : <><div className="overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Working hours</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Employee</th><th className="px-4 py-3 font-semibold">Job title</th><th className="px-4 py-3 font-semibold">Office / attendance location</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{pagedRecords.map((record, index) => { const colors = statusClasses(record); return <tr key={String(record.Id ?? record.id ?? (currentPage - 1) * effectivePageSize + index)} className={`border-b last:border-0 ${colors.row}`}><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkInField))}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkOutField))}</td><td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums">{workedTime(record)}</td><td className="whitespace-nowrap px-4 py-3"><Badge className={colors.badge}>{attendanceStatus(record)}</Badge></td><td className="max-w-72 px-4 py-3 font-medium">{employeeFor(record)}</td><td className="max-w-72 px-4 py-3">{jobTitleFor(record)}</td><td className="max-w-72 px-4 py-3">{officeFor(record)}</td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>; })}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><div className="flex flex-wrap items-center gap-3"><p className="text-sm text-muted-foreground">Showing {(currentPage - 1) * effectivePageSize + 1}–{Math.min(currentPage * effectivePageSize, filteredRecords.length)} of {filteredRecords.length} filtered records</p><label className="flex items-center gap-2 text-sm text-muted-foreground"><span>Rows</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-9 rounded-lg border bg-background px-2 text-foreground" aria-label="Rows per page"><option value={10}>10</option><option value={20}>20</option><option value={40}>40</option><option value={0}>All</option></select></label></div><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="h-4 w-4" />Previous</Button><span className="text-sm tabular-nums">Page {currentPage} of {pageCount}</span><Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div></>}
       </>}
     </CardContent>
   </Card>;

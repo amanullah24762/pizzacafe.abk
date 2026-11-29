@@ -25,6 +25,42 @@
 .dark .text-slate-700 { color: hsl(var(--foreground)); }
 .dark input::placeholder { color: hsl(var(--muted-foreground)); }
 
+/* Attendance colors use dedicated selectors so every theme keeps readable
+   foreground, background, and border contrast. */
+.attendance-badge-present, .attendance-filter-present { color: #047857; background-color: #d1fae5; border-color: #6ee7b7; }
+.attendance-badge-late, .attendance-filter-late { color: #92400e; background-color: #fef3c7; border-color: #fcd34d; }
+.attendance-badge-absent, .attendance-filter-absent { color: #b91c1c; background-color: #fee2e2; border-color: #fca5a5; }
+.attendance-badge-day-off, .attendance-filter-day-off { color: #1d4ed8; background-color: #dbeafe; border-color: #93c5fd; }
+.attendance-filter-present:hover { background-color: #a7f3d0; }
+.attendance-filter-late:hover { background-color: #fde68a; }
+.attendance-filter-absent:hover { background-color: #fecaca; }
+.attendance-filter-day-off:hover { background-color: #bfdbfe; }
+.attendance-row-present { background-color: rgb(236 253 245 / 0.72); }
+.attendance-row-late { background-color: rgb(255 251 235 / 0.82); }
+.attendance-row-absent { background-color: rgb(254 242 242 / 0.82); }
+.attendance-row-day-off { background-color: rgb(239 246 255 / 0.82); }
+.attendance-row-present:hover { background-color: #d1fae5; }
+.attendance-row-late:hover { background-color: #fef3c7; }
+.attendance-row-absent:hover { background-color: #fee2e2; }
+.attendance-row-day-off:hover { background-color: #dbeafe; }
+
+.dark .attendance-badge-present, .dark .attendance-filter-present { color: #6ee7b7; background-color: #064e3b; border-color: #047857; }
+.dark .attendance-badge-late, .dark .attendance-filter-late { color: #fcd34d; background-color: #451a03; border-color: #b45309; }
+.dark .attendance-badge-absent, .dark .attendance-filter-absent { color: #fca5a5; background-color: #450a0a; border-color: #b91c1c; }
+.dark .attendance-badge-day-off, .dark .attendance-filter-day-off { color: #93c5fd; background-color: #172554; border-color: #1d4ed8; }
+.dark .attendance-filter-present:hover { background-color: #065f46; }
+.dark .attendance-filter-late:hover { background-color: #78350f; }
+.dark .attendance-filter-absent:hover { background-color: #7f1d1d; }
+.dark .attendance-filter-day-off:hover { background-color: #1e3a8a; }
+.dark .attendance-row-present { background-color: rgb(6 78 59 / 0.28); }
+.dark .attendance-row-late { background-color: rgb(69 26 3 / 0.34); }
+.dark .attendance-row-absent { background-color: rgb(69 10 10 / 0.34); }
+.dark .attendance-row-day-off { background-color: rgb(23 37 84 / 0.42); }
+.dark .attendance-row-present:hover { background-color: rgb(6 95 70 / 0.48); }
+.dark .attendance-row-late:hover { background-color: rgb(120 53 15 / 0.48); }
+.dark .attendance-row-absent:hover { background-color: rgb(127 29 29 / 0.48); }
+.dark .attendance-row-day-off:hover { background-color: rgb(30 58 138 / 0.5); }
+
 @keyframes portal-card-enter {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }

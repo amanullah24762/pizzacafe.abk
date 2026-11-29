@@ -4,6 +4,12 @@ import { getAttendanceRange } from "@/lib/quickcheck";
 import { readSession } from "@/lib/session";
 
 const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const cycleSchema = z.enum(["calendar", "payroll"]);
+
+function dateString(year: number, monthIndex: number, day: number) {
+  const date = new Date(year, monthIndex, day);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 function fieldValue(record: Record<string, unknown>, expression: RegExp, exclude?: RegExp) {
   const entry = Object.entries(record)
@@ -68,9 +74,16 @@ export async function GET(request: NextRequest) {
   const monthValue = request.nextUrl.searchParams.get("month") ?? `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}`;
   const parsedMonth = monthSchema.safeParse(monthValue);
   if (!parsedMonth.success) return NextResponse.json({ ok: false, message: "Choose a valid attendance month." }, { status: 400 });
+  const parsedCycle = cycleSchema.safeParse(request.nextUrl.searchParams.get("cycle") ?? "calendar");
+  if (!parsedCycle.success) return NextResponse.json({ ok: false, message: "Choose a valid attendance cycle." }, { status: 400 });
   const [year, month] = parsedMonth.data.split("-").map(Number);
-  const fromDate = `${year}-${String(month).padStart(2, "0")}-01`;
-  const toDate = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+  const isPayrollCycle = parsedCycle.data === "payroll";
+  const fromDate = isPayrollCycle
+    ? dateString(year, month - 2, 25)
+    : `${year}-${String(month).padStart(2, "0")}-01`;
+  const toDate = isPayrollCycle
+    ? dateString(year, month - 1, 25)
+    : `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
   try {
     const todayKey = todayInPakistan();
     const records = (await getAttendanceRange(session.token, fromDate, toDate))
@@ -82,7 +95,7 @@ export async function GET(request: NextRequest) {
       checkInTime: todayRecords.map((record) => record.checkInTime).find(Boolean) ?? null,
       checkOutTime: todayRecords.map((record) => record.checkOutTime).find(Boolean) ?? null,
     };
-    return NextResponse.json({ ok: true, fromDate, toDate, records, today });
+    return NextResponse.json({ ok: true, cycle: parsedCycle.data, fromDate, toDate, records, today });
   } catch (error) {
     return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Unable to load attendance history." }, { status: 502 });
   }
