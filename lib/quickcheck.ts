@@ -134,6 +134,54 @@ export type AttendanceLocation = {
   radiusMeters: number | null;
 };
 
+export type ScannedAttendanceLocation = AttendanceLocation & {
+  mobileAttendanceAllowed: boolean | null;
+};
+
+export async function scanAttendanceLocations(token: string) {
+  const { response, data } = await post("/api/Employee/getAttendanceLocations", {}, token);
+  const parsed = attendanceSchema.safeParse(data);
+  if (!response.ok || !parsed.success || parsed.data.status.code !== 0) {
+    throw new Error(parsed.success ? parsed.data.status.message || "Unable to scan attendance locations." : "QuickCheck returned an unexpected locations response.");
+  }
+  const enabled = (value: unknown) => value === true || value === 1 || value === "1" || String(value).toLowerCase() === "true";
+  const configurations: Record<string, unknown>[] = [];
+  const visit = (value: unknown, depth = 0) => {
+    if (depth > 5 || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach((item) => visit(item, depth + 1)); return; }
+    const record = value as Record<string, unknown>;
+    if (Array.isArray(record.Locations) || Array.isArray(record.locations)) configurations.push(record);
+    Object.values(record).forEach((item) => visit(item, depth + 1));
+  };
+  visit(parsed.data.result);
+  const scanned = new Map<string, ScannedAttendanceLocation>();
+  for (const configuration of configurations) {
+    const configurationFlag = configuration.IsMobileAttendanceAllowed ?? configuration.isMobileAttendanceAllowed;
+    const rawLocations = Array.isArray(configuration.Locations) ? configuration.Locations : Array.isArray(configuration.locations) ? configuration.locations : [];
+    for (const raw of rawLocations) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const location = raw as Record<string, unknown>;
+      const id = location.LocationId ?? location.locationId ?? location.Id ?? location.id;
+      const latitude = location.LocationLatitude ?? location.latitude;
+      const longitude = location.LocationLongitude ?? location.longitude;
+      if (id === undefined || latitude === undefined || longitude === undefined) continue;
+      const locationFlag = location.IsMobileAttendanceAllowed ?? location.isMobileAttendanceAllowed;
+      const permissionValue = locationFlag ?? configurationFlag;
+      const item: ScannedAttendanceLocation = {
+        id: String(id),
+        name: String(location.LocationName ?? location.locationName ?? location.Name ?? location.name ?? `Location ${id}`),
+        latitude: String(latitude),
+        longitude: String(longitude),
+        radiusMeters: Number.isFinite(Number(location.LocationAttendanceRadius ?? location.radiusMeters)) ? Number(location.LocationAttendanceRadius ?? location.radiusMeters) : null,
+        mobileAttendanceAllowed: permissionValue === undefined || permissionValue === null ? null : enabled(permissionValue),
+      };
+      const existing = scanned.get(item.id);
+      if (!existing || existing.mobileAttendanceAllowed === null || item.mobileAttendanceAllowed === true) scanned.set(item.id, item);
+    }
+  }
+  return [...scanned.values()];
+}
+
 export async function getAttendanceLocations(token: string) {
   const { response, data } = await post("/api/Employee/getAttendanceLocations", {}, token);
   const parsed = attendanceSchema.safeParse(data);

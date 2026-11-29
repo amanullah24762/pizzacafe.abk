@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-type Branch = { id: string; name: string; latitude: string; longitude: string; radiusMeters: number | null };
+type Branch = { id: string; name: string; latitude: string; longitude: string; radiusMeters: number | null; mobileAttendanceAllowed?: boolean | null };
 type AttendanceState = "not_checked_in" | "checked_in" | "checked_out";
 type Props = { csrf: string; employeeKey: string; initialState: AttendanceState; checkedInAt?: string };
 
@@ -38,6 +38,7 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
   const [attendanceVerified, setAttendanceVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [permissionNote, setPermissionNote] = useState("");
   const [timeError, setTimeError] = useState("");
   const storageKey = `quickcheck-location:${employeeKey}`;
 
@@ -50,16 +51,21 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
       .then(async (response) => {
         const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load your branches.");
-        return result as { locations: Branch[]; mobileAttendanceAllowed: boolean };
+        return result as { locations: Branch[]; allowedBranches: string[]; permissionKnown: boolean };
       })
       .then((result) => {
         if (!active) return;
-        if (!result.mobileAttendanceAllowed) { setError("Mobile attendance is disabled for your account."); return; }
         const items = Array.isArray(result.locations) ? result.locations : [];
         setBranches(items);
         const saved = window.localStorage.getItem(storageKey);
         const selected = items.find((item) => item.id === saved) ?? items[0];
-        if (selected) { setBranchId(selected.id); window.localStorage.setItem(storageKey, selected.id); }
+        if (selected) {
+          setBranchId(selected.id);
+          window.localStorage.setItem(storageKey, selected.id);
+          if (selected.mobileAttendanceAllowed === true) setPermissionNote(`Mobile attendance is allowed at ${selected.name}.`);
+          else if (selected.mobileAttendanceAllowed === false) setPermissionNote(result.allowedBranches.length > 0 ? `Mobile attendance is not allowed at ${selected.name}. Allowed branches: ${result.allowedBranches.join(", ")}.` : `Mobile attendance is not allowed at any scanned branch.`);
+          else setPermissionNote(`QuickCheck did not return a branch-level mobile attendance permission for ${selected.name}.`);
+        }
         else setError("No attendance branches are assigned to your account.");
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load your branches."); })
@@ -106,6 +112,12 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
     setBranchId(value);
     window.localStorage.setItem(storageKey, value);
     setError("");
+    const branch = branches.find((item) => item.id === value);
+    const allowed = branches.filter((item) => item.mobileAttendanceAllowed === true).map((item) => item.name);
+    if (!branch) setPermissionNote("");
+    else if (branch.mobileAttendanceAllowed === true) setPermissionNote(`Mobile attendance is allowed at ${branch.name}.`);
+    else if (branch.mobileAttendanceAllowed === false) setPermissionNote(allowed.length > 0 ? `Mobile attendance is not allowed at ${branch.name}. Allowed branches: ${allowed.join(", ")}.` : "Mobile attendance is not allowed at any scanned branch.");
+    else setPermissionNote(`QuickCheck did not return a branch-level mobile attendance permission for ${branch.name}.`);
   }
 
   async function submit(checkType: "0" | "1") {
@@ -148,11 +160,12 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
           <label htmlFor="attendance-branch" className="text-sm font-semibold">Your branch / location</label>
           <div className="relative"><MapPin className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><select id="attendance-branch" className="h-11 w-full rounded-xl border bg-background pl-10 pr-3 text-sm" value={branchId} disabled={loading || branches.length === 0} onChange={(event) => selectBranch(event.target.value)}><option value="">{loading ? "Loading your branches…" : "Select a branch"}</option>{branches.map((branch) => <option value={branch.id} key={branch.id}>{branch.name}</option>)}</select></div>
           {selectedBranch && <p className="break-words text-xs leading-5 text-muted-foreground">Attendance uses this branch’s configured coordinates: <span className="break-all">{selectedBranch.latitude}, {selectedBranch.longitude}</span>{selectedBranch.radiusMeters ? ` · radius ${selectedBranch.radiusMeters} m` : ""}</p>}
+          {permissionNote && <div className={`rounded-xl border p-3 text-sm ${selectedBranch?.mobileAttendanceAllowed === true ? "border-emerald-200 bg-emerald-50 text-emerald-700" : selectedBranch?.mobileAttendanceAllowed === false ? "border-amber-200 bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}>{permissionNote}</div>}
         </div>
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Button size="lg" className="h-20 flex-col" disabled={!selectedBranch || busy || attendanceLoading || !attendanceVerified || state !== "not_checked_in"} onClick={() => void submit("0")}><ArrowDownRight className="h-6 w-6" />{attendanceLoading ? "Checking status…" : !attendanceVerified ? "Status unavailable" : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "not_checked_in" ? "Check In" : "Check In recorded"}</Button>
-          <Button size="lg" variant="outline" className="h-20 flex-col" disabled={!selectedBranch || busy || attendanceLoading || !attendanceVerified || state !== "checked_in"} onClick={() => void submit("1")}><ArrowUpRight className="h-6 w-6" />{attendanceLoading ? "Checking status…" : !attendanceVerified ? "Status unavailable" : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "checked_out" ? "Check Out recorded" : "Check Out"}</Button>
+          <Button size="lg" className="h-20 flex-col" disabled={!selectedBranch || selectedBranch.mobileAttendanceAllowed !== true || busy || attendanceLoading || !attendanceVerified || state !== "not_checked_in"} onClick={() => void submit("0")}><ArrowDownRight className="h-6 w-6" />{selectedBranch && selectedBranch.mobileAttendanceAllowed !== true ? "Check In unavailable" : attendanceLoading ? "Checking status…" : !attendanceVerified ? "Status unavailable" : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "not_checked_in" ? "Check In" : "Check In recorded"}</Button>
+          <Button size="lg" variant="outline" className="h-20 flex-col" disabled={!selectedBranch || selectedBranch.mobileAttendanceAllowed !== true || busy || attendanceLoading || !attendanceVerified || state !== "checked_in"} onClick={() => void submit("1")}><ArrowUpRight className="h-6 w-6" />{selectedBranch && selectedBranch.mobileAttendanceAllowed !== true ? "Check Out unavailable" : attendanceLoading ? "Checking status…" : !attendanceVerified ? "Status unavailable" : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "checked_out" ? "Check Out recorded" : "Check Out"}</Button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="min-w-0 rounded-2xl border bg-background p-4"><p className="text-xs font-medium text-muted-foreground">Today’s check-in time</p><p className="mt-2 break-words text-lg font-bold tabular-nums text-emerald-700 sm:text-xl">{todayCheckIn || (checkedInAt ? new Date(checkedInAt).toLocaleTimeString() : "—")}</p></div>
