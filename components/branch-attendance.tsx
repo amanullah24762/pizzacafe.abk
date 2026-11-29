@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readJsonResponse } from "@/lib/client-response";
-import { ArrowDownRight, ArrowUpRight, Loader2, MapPin } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, Loader2, MapPin, ShieldCheck, ShieldQuestion, ShieldX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +25,10 @@ function attendanceTime(record: Record<string, unknown>, pattern: RegExp) {
   return entry ? String(entry[1]) : "";
 }
 
+function permissionLabel(branch: Branch) {
+  return branch.mobileAttendanceAllowed === true ? "Allowed" : branch.mobileAttendanceAllowed === false ? "Not Allowed" : "Unknown";
+}
+
 export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt: initialTime }: Props) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState("");
@@ -39,8 +43,25 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [permissionNote, setPermissionNote] = useState("");
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const branchMenuRef = useRef<HTMLDivElement>(null);
   const [timeError, setTimeError] = useState("");
   const storageKey = `quickcheck-location:${employeeKey}`;
+
+  useEffect(() => {
+    function closeMenu(event: MouseEvent) {
+      if (!branchMenuRef.current?.contains(event.target as Node)) setBranchMenuOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setBranchMenuOpen(false);
+    }
+    document.addEventListener("mousedown", closeMenu);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeMenu);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -108,8 +129,12 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
   }, []);
 
   const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const allowedBranchCount = branches.filter((branch) => branch.mobileAttendanceAllowed === true).length;
+  const blockedBranchCount = branches.filter((branch) => branch.mobileAttendanceAllowed === false).length;
+  const unknownBranchCount = branches.filter((branch) => branch.mobileAttendanceAllowed == null).length;
   function selectBranch(value: string) {
     setBranchId(value);
+    setBranchMenuOpen(false);
     window.localStorage.setItem(storageKey, value);
     setError("");
     const branch = branches.find((item) => item.id === value);
@@ -157,8 +182,29 @@ export function BranchAttendance({ csrf, employeeKey, initialState, checkedInAt:
       </CardHeader>
       <CardContent className="space-y-5 p-5 sm:p-8">
         <div className="space-y-2">
-          <label htmlFor="attendance-branch" className="text-sm font-semibold">Your branch / location</label>
-          <div className="relative"><MapPin className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><select id="attendance-branch" className="h-11 w-full rounded-xl border bg-background pl-10 pr-3 text-sm" value={branchId} disabled={loading || branches.length === 0} onChange={(event) => selectBranch(event.target.value)}><option value="">{loading ? "Loading your branches…" : "Select a branch"}</option>{branches.map((branch) => <option value={branch.id} key={branch.id}>{branch.name}</option>)}</select></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="attendance-branch" className="text-sm font-semibold">Your branch / location</label>{selectedBranch && <Badge className={selectedBranch.mobileAttendanceAllowed === true ? "attendance-badge-present" : selectedBranch.mobileAttendanceAllowed === false ? "attendance-badge-absent" : "bg-muted text-muted-foreground"}>{permissionLabel(selectedBranch)}</Badge>}</div>
+          {branches.length > 0 && <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">Allowed {allowedBranchCount}</span><span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 font-semibold text-red-700">Not allowed {blockedBranchCount}</span>{unknownBranchCount > 0 && <span className="rounded-full border bg-muted px-2.5 py-1 font-semibold text-muted-foreground">Unknown {unknownBranchCount}</span>}</div>}
+          <div ref={branchMenuRef} className="relative">
+            <button id="attendance-branch" type="button" aria-haspopup="listbox" aria-expanded={branchMenuOpen} disabled={loading || branches.length === 0} onClick={() => setBranchMenuOpen((open) => !open)} className="flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-primary/20 bg-card px-3 py-2.5 text-left text-sm shadow-sm outline-none transition hover:border-primary/50 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><MapPin className="h-4 w-4" /></span>
+              <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground">{loading ? "Loading your branches…" : selectedBranch?.name ?? "Select a branch"}</span>{selectedBranch && <span className={`mt-0.5 block text-xs font-medium ${selectedBranch.mobileAttendanceAllowed === true ? "text-emerald-700 dark:text-emerald-300" : selectedBranch.mobileAttendanceAllowed === false ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}>{permissionLabel(selectedBranch)}</span>}</span>
+              <ChevronDown className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${branchMenuOpen ? "rotate-180" : ""}`} />
+            </button>
+            {branchMenuOpen && <div role="listbox" aria-label="Branch and mobile attendance permission" className="relative mt-2 max-h-80 w-full overflow-y-auto overscroll-contain rounded-2xl border bg-card p-2 text-card-foreground shadow-xl ring-1 ring-black/5 dark:ring-white/10">
+              <div className="sticky top-0 z-10 mb-1 rounded-xl border-b bg-card/95 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground shadow-sm backdrop-blur">Select branch · {branches.length} locations</div>
+              {branches.map((branch) => {
+                const selected = branch.id === branchId;
+                const allowed = branch.mobileAttendanceAllowed === true;
+                const denied = branch.mobileAttendanceAllowed === false;
+                const PermissionIcon = allowed ? ShieldCheck : denied ? ShieldX : ShieldQuestion;
+                return <button key={branch.id} type="button" role="option" aria-selected={selected} onClick={() => selectBranch(branch.id)} className={`mb-1 flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition last:mb-0 ${selected ? "border-primary/40 bg-primary/10 ring-1 ring-primary/20" : "border-transparent hover:border-border hover:bg-muted/70"}`}>
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${allowed ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : denied ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-muted text-muted-foreground"}`}><PermissionIcon className="h-4 w-4" /></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{branch.name}</span><span className={`mt-0.5 block text-xs font-medium ${allowed ? "text-emerald-700 dark:text-emerald-300" : denied ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}>{permissionLabel(branch)}</span></span>
+                  {selected && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"><Check className="h-3.5 w-3.5" /></span>}
+                </button>;
+              })}
+            </div>}
+          </div>
           {selectedBranch && <p className="break-words text-xs leading-5 text-muted-foreground">Attendance uses this branch’s configured coordinates: <span className="break-all">{selectedBranch.latitude}, {selectedBranch.longitude}</span>{selectedBranch.radiusMeters ? ` · radius ${selectedBranch.radiusMeters} m` : ""}</p>}
           {permissionNote && <div className={`rounded-xl border p-3 text-sm ${selectedBranch?.mobileAttendanceAllowed === true ? "border-emerald-200 bg-emerald-50 text-emerald-700" : selectedBranch?.mobileAttendanceAllowed === false ? "border-amber-200 bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}>{permissionNote}</div>}
         </div>
