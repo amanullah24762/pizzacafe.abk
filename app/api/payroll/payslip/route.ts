@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     if (!employeeId) return NextResponse.json({ ok: false, message: "The employee ID is missing from the QuickCheck profile." }, { status: 400 });
     const html = withQuickCheckBase(await getPayslip(session.token, periodId.data, employeeId), request.nextUrl.origin);
     const quickCheckOrigin = new URL(quickCheckEnv().QUICKCHECK_BASE_URL).origin;
-    return new NextResponse(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": `sandbox allow-same-origin; default-src 'none'; img-src 'self' https: http: data: blob:; style-src 'unsafe-inline' https: http:; font-src https: http: data:; base-uri ${quickCheckOrigin}`, "X-Content-Type-Options": "nosniff" } });
+    return new NextResponse(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": `sandbox allow-same-origin allow-modals; default-src 'none'; img-src 'self' https: http: data: blob:; style-src 'unsafe-inline' https: http:; font-src https: http: data:; base-uri ${quickCheckOrigin}`, "X-Content-Type-Options": "nosniff" } });
   } catch (error) {
     return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Unable to load payslip." }, { status: 502 });
   }
