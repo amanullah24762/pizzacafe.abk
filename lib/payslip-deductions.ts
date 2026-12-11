@@ -30,6 +30,7 @@ const fields = [
   { key: "total", label: "Total deductions", pattern: /\btotal\s*deduction(?:s)?\b/i },
   { key: "absence", label: "Absence deduction", pattern: /\b(?:absent|absence)\s*(?:days?\s*)?(?:deduction|deducted|amount|cut)?\b/i },
   { key: "late", label: "Late deduction", pattern: /\blate\s*(?:days?\s*)?(?:deduction|deducted|amount|cut)?\b/i },
+  { key: "food", label: "Food allowance deduction", pattern: /\b(?:food|meal|mess)\s*(?:allowance\s*)?(?:deduction|deducted|recovery|amount|cut)?\b/i },
   { key: "tax", label: "Income tax", pattern: /\b(?:income\s*)?tax\b/i },
   { key: "loan", label: "Loan deduction", pattern: /\bloan\s*(?:deduction|installment|amount)?\b/i },
   { key: "advance", label: "Advance deduction", pattern: /\badvance\s*(?:salary\s*)?(?:deduction|recovery|amount)?\b/i },
