@@ -3,14 +3,19 @@ import { quickCheckEnv } from "@/lib/env";
 import { getProfile } from "@/lib/quickcheck";
 import { readSession } from "@/lib/session";
 
-function findImage(value: unknown, key = "", depth = 0): string | null {
+function findImage(value: unknown, key = "", depth = 0, requireImageKey = true): string | null {
   if (depth > 5 || value === null || value === undefined) return null;
-  if (typeof value === "string" && /photo|photograph|image|avatar|picture|profilepic|photopath|imagepath|picturepath/i.test(key) && value.trim()) return value.trim();
+  if (typeof value === "string" && value.trim()) {
+    const text = value.trim();
+    const imageKey = /photo|photograph|image|avatar|picture|profilepic|photopath|imagepath|picturepath|filepath/i.test(key);
+    const imageValue = /^data:image\//i.test(text) || /^https?:\/\//i.test(text) || /\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i.test(text) || /^[a-z0-9+/=\s]{200,}$/i.test(text);
+    if ((!requireImageKey || imageKey) && (imageKey || imageValue)) return text;
+  }
   if (Array.isArray(value)) {
-    for (const item of value) { const found = findImage(item, key, depth + 1); if (found) return found; }
+    for (const item of value) { const found = findImage(item, key, depth + 1, requireImageKey); if (found) return found; }
   } else if (typeof value === "object") {
     for (const [nestedKey, item] of Object.entries(value as Record<string, unknown>)) {
-      const found = findImage(item, nestedKey, depth + 1); if (found) return found;
+      const found = findImage(item, nestedKey, depth + 1, requireImageKey); if (found) return found;
     }
   }
   return null;
@@ -21,7 +26,7 @@ export async function GET() {
   if (!session) return new NextResponse(null, { status: 401 });
   try {
     const profile = await getProfile(session.token);
-    const image = findImage(profile);
+    const image = findImage(profile) ?? findImage(profile, "", 0, false);
     if (!image) return new NextResponse(null, { status: 404 });
     const cleanImage = image.trim().replace(/^['"]|['"]$/g, "");
     const embedded = cleanImage.match(/^data:(image\/(?:png|jpe?g|webp|gif));base64,([\s\S]+)$/i);
@@ -32,9 +37,9 @@ export async function GET() {
     const base = new URL(environment.QUICKCHECK_BASE_URL);
     const normalizedImage = cleanImage.replace(/\\/g, "/").replace(/^~\//, "/");
     const candidateUrl = new URL(normalizedImage, `${base.origin}/`);
-    if (candidateUrl.origin !== base.origin) return new NextResponse(null, { status: 400 });
+    if (candidateUrl.hostname !== base.hostname || candidateUrl.port !== base.port) return new NextResponse(null, { status: 400 });
     const imageUrl = new URL(`${candidateUrl.pathname}${candidateUrl.search}`, `${base.origin}/`);
-    const response = await fetch(imageUrl, { headers: { token: session.token, Accept: "image/*", "User-Agent": "QuickCheck-Attendance-Portal/1.0" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+    const response = await fetch(imageUrl, { headers: { token: session.token, Authorization: `Bearer ${session.token}`, Accept: "image/*", "User-Agent": "QuickCheck-Attendance-Portal/1.0" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
     let contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
     if (!/^image\/(?:png|jpe?g|webp|gif)$/.test(contentType)) {
       const extension = imageUrl.pathname.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();

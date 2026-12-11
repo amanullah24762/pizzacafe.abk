@@ -75,8 +75,8 @@ export function ProfileDetails({ fallbackEmail, fallbackName, fallbackEmployeeId
   const displayFields = allFields.filter(({ path, value }) => !isImageField(path, value) && !/token|password|secret|authorization|cookie/i.test(path));
   const rawImageValue = profileImage ? String(profileImage.value).trim() : "";
   const embeddedImage = rawImageValue.match(/^data:image\/(?:png|jpe?g|webp|gif);base64,/i);
-  const profileImageSource = !imageFailed && profileImage
-    ? embeddedImage || /^[a-z0-9+/=]{200,}$/i.test(rawImageValue)
+  const profileImageSource = !imageFailed && profile
+    ? profileImage && (embeddedImage || /^[a-z0-9+/=]{200,}$/i.test(rawImageValue))
       ? (embeddedImage ? rawImageValue : `data:image/jpeg;base64,${rawImageValue}`)
       : "/api/employee/profile/image"
     : "";

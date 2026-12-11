@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ACCESS_COOKIE, validAccessToken } from "@/lib/access-gate";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const accessRoute = path === "/access" || path === "/api/access/unlock";
   const hostname = request.nextUrl.hostname;
@@ -20,4 +20,5 @@ export async function middleware(request: NextRequest) {
   response.headers.set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version");
   return response;
 }
+
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
