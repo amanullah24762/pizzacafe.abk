@@ -21,12 +21,36 @@ function findImage(value: unknown, key = "", depth = 0, requireImageKey = true):
   return null;
 }
 
+function findPreferredImageUrl(value: unknown, depth = 0): string | null {
+  if (depth > 5 || value === null || value === undefined) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findPreferredImageUrl(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof value !== "object") return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  for (const [key, item] of entries) {
+    if (!/(?:profile|employee|photo|avatar|picture)?imageurl|photo_url|avatar_url|picture_url/i.test(key)) continue;
+    if (typeof item === "string" && (/^https?:\/\//i.test(item.trim()) || /^data:image\//i.test(item.trim()))) return item.trim();
+  }
+  for (const [, item] of entries) {
+    const found = findPreferredImageUrl(item, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 export async function GET() {
   const session = await readSession();
   if (!session) return new NextResponse(null, { status: 401 });
   try {
     const profile = await getProfile(session.token);
-    const image = findImage(profile) ?? findImage(profile, "", 0, false);
+    // Prefer the complete image URL over filename/path metadata that often
+    // appears earlier in QuickCheck's EmployeeImages array.
+    const image = findPreferredImageUrl(profile) ?? findImage(profile) ?? findImage(profile, "", 0, false);
     if (!image) return new NextResponse(null, { status: 404 });
     const cleanImage = image.trim().replace(/^['"]|['"]$/g, "");
     const embedded = cleanImage.match(/^data:(image\/(?:png|jpe?g|webp|gif));base64,([\s\S]+)$/i);
