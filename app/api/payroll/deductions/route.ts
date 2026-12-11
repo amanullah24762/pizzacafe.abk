@@ -74,14 +74,30 @@ function payrollPeriodDays(period: unknown) {
   const toText = nestedText(period, ["ToDate", "EndDate", "PeriodEndDate", "PayrollToDate"]);
   const from = parsePayrollDate(fromText);
   const to = parsePayrollDate(toText);
-  if (from && to) {
-    const fromDay = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
-    const toDay = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+  const periodDate = parsePayrollDate(nestedText(period, ["PeriodDate", "PayrollDate", "SalaryMonth"]));
+  const yearText = nestedText(period, ["Year", "PayrollYear", "PeriodYear"]);
+  const monthText = nestedText(period, ["Month", "PayrollMonth", "PeriodMonth", "MonthName", "PayrollMonthName"]);
+  const namedPeriod = nestedText(period, ["PeriodName", "PayrollPeriodName", "SalaryMonth", "Title", "Name", "Label"]);
+  const namedDate = parsePayrollDate(namedPeriod);
+  const numericYear = Number(yearText);
+  const numericMonth = Number(monthText);
+  const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  const namedMonth = monthNames.findIndex((name) => monthText.toLowerCase().includes(name) || namedPeriod.toLowerCase().includes(name));
+  const yearMatch = `${yearText} ${namedPeriod}`.match(/\b(20\d{2})\b/);
+  const fieldDate = Number.isInteger(numericYear) && numericYear >= 2000 && numericYear <= 2100 && numericMonth >= 1 && numericMonth <= 12
+    ? new Date(Date.UTC(numericYear, numericMonth - 1, 1))
+    : namedMonth >= 0 && yearMatch
+      ? new Date(Date.UTC(Number(yearMatch[1]), namedMonth, 1))
+      : null;
+  const endMonth = to ?? periodDate ?? namedDate ?? fieldDate ?? (from ? new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1)) : null);
+  if (endMonth) {
+    const fromDay = Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth() - 1, 26);
+    const toDay = Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth(), 25);
     const days = Math.floor((toDay - fromDay) / 86_400_000) + 1;
-    if (days > 0 && days <= 62) {
+    if (days >= 28 && days <= 31) {
       return {
         days,
-        source: "period-dates" as const,
+        source: "26-to-25-cycle" as const,
         fromDate: new Date(fromDay).toISOString().slice(0, 10),
         toDate: new Date(toDay).toISOString().slice(0, 10),
       };

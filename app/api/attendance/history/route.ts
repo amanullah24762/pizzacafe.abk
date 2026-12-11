@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
   const [year, month] = parsedMonth.data.split("-").map(Number);
   const isPayrollCycle = parsedCycle.data === "payroll";
   const fromDate = isPayrollCycle
-    ? dateString(year, month - 2, 25)
+    ? dateString(year, month - 2, 26)
     : `${year}-${String(month).padStart(2, "0")}-01`;
   const toDate = isPayrollCycle
     ? dateString(year, month - 1, 25)
