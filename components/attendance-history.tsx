@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { readJsonResponse } from "@/lib/client-response";
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Loader2, RefreshCw, Save } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,7 +26,7 @@ const dateField = /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i
 function recordDate(record: AttendanceRecord) { return valueFor(record, dateField).slice(0, 10); }
 const checkInField = /check.?in|in.?time|arrival/i;
 const checkOutField = /check.?out|out.?time|departure/i;
-const LATE_AFTER_MINUTES = 9 * 60 + 10;
+const DEFAULT_LATE_AFTER_MINUTES = 9 * 60 + 10;
 function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function isPresent(record: AttendanceRecord) {
   if (isAbsent(record)) return false;
@@ -49,6 +49,11 @@ function isDayOff(record: AttendanceRecord) {
   return Object.entries(record)
     .filter(([key, value]) => /status|attendance.?type|day.?type/i.test(key) && value !== undefined && value !== null)
     .some(([, value]) => /holiday|weekly.?off|weekend|rest.?day|day.?off|off.?day/i.test(String(value).trim().toLowerCase()));
+}
+function isLeave(record: AttendanceRecord) {
+  return Object.entries(record)
+    .filter(([key, value]) => /status|attendance.?type|day.?type|leave.?type/i.test(key) && value !== undefined && value !== null)
+    .some(([, value]) => /approved.?leave|on.?leave|paid.?leave|unpaid.?leave|\bleave\b/i.test(String(value).trim().toLowerCase()));
 }
 function timeInMinutes(value: string) {
   const normalized = value.trim();
@@ -92,18 +97,18 @@ function workedTime(record: AttendanceRecord) {
   const minutes = end >= start ? end - start : (24 * 60 - start) + end;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
-function isLate(record: AttendanceRecord) {
+function isLate(record: AttendanceRecord, lateAfterMinutes = DEFAULT_LATE_AFTER_MINUTES) {
   const checkIn = timeFor(record, checkInField);
   const minutes = checkIn === "—" ? null : timeInMinutes(checkIn);
-  return minutes !== null && minutes > LATE_AFTER_MINUTES;
+  return minutes !== null && minutes > lateAfterMinutes;
 }
-function isLateDay(records: AttendanceRecord[]) {
+function isLateDay(records: AttendanceRecord[], lateAfterMinutes = DEFAULT_LATE_AFTER_MINUTES) {
   const checkIns = records
     .map((record) => timeFor(record, checkInField))
     .filter((value) => value !== "—")
     .map(timeInMinutes)
     .filter((value): value is number => value !== null);
-  return checkIns.length > 0 && Math.min(...checkIns) > LATE_AFTER_MINUTES;
+  return checkIns.length > 0 && Math.min(...checkIns) > lateAfterMinutes;
 }
 function payCutDays(record: AttendanceRecord) {
   const days = matchEntry(record, /pay.?cut.?days|deduct(?:ion)?.?days|unpaid.?days|salary.?cut.?days|penalty.?days/i);
@@ -112,33 +117,36 @@ function payCutDays(record: AttendanceRecord) {
   return flag && truthy(flag[1]) ? 1 : 0;
 }
 const deductionField = /pay.?cut|salary.?cut|deduct|unpaid|fine|penalty/i;
-function attendanceStatus(record: AttendanceRecord) {
+function attendanceStatus(record: AttendanceRecord, lateAfterMinutes = DEFAULT_LATE_AFTER_MINUTES) {
   const explicit = valueFor(record, /status/i);
   if (isDayOff(record)) return explicit === "—" ? "Day Off" : explicit;
+  if (isLeave(record)) return explicit === "—" ? "Leave" : explicit;
   if (isAbsent(record)) return "Absent";
-  if (isLate(record)) return "Late";
+  if (isLate(record, lateAfterMinutes)) return "Late";
   if (isPresent(record)) return "Present";
   if (explicit !== "—") return explicit;
   return "—";
 }
-type AttendanceFilter = "all" | "present" | "late" | "absent" | "dayOff";
-function matchesFilter(record: AttendanceRecord, filter: AttendanceFilter) {
+type AttendanceFilter = "all" | "present" | "late" | "absent" | "dayOff" | "leave";
+function matchesFilter(record: AttendanceRecord, filter: AttendanceFilter, lateAfterMinutes = DEFAULT_LATE_AFTER_MINUTES) {
   if (filter === "all") return true;
   if (filter === "dayOff") return isDayOff(record);
+  if (filter === "leave") return isLeave(record);
   if (filter === "absent") return isAbsent(record);
-  if (filter === "late") return isPresent(record) && isLate(record);
+  if (filter === "late") return isPresent(record) && isLate(record, lateAfterMinutes);
   return !isAbsent(record);
 }
-function statusClasses(record: AttendanceRecord) {
+function statusClasses(record: AttendanceRecord, lateAfterMinutes = DEFAULT_LATE_AFTER_MINUTES) {
   if (isDayOff(record)) return { badge: "attendance-badge-day-off", row: "attendance-row-day-off" };
+  if (isLeave(record)) return { badge: "attendance-badge-leave", row: "attendance-row-leave" };
   if (isAbsent(record)) return { badge: "attendance-badge-absent", row: "attendance-row-absent" };
-  if (isLate(record)) return { badge: "attendance-badge-late", row: "attendance-row-late" };
+  if (isLate(record, lateAfterMinutes)) return { badge: "attendance-badge-late", row: "attendance-row-late" };
   if (isPresent(record)) return { badge: "attendance-badge-present", row: "attendance-row-present" };
   return { badge: "", row: "hover:bg-muted/30" };
 }
 function title(key: string) { return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " "); }
 
-export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { refreshKey?: number; summaryOnly?: boolean }) {
+export function AttendanceHistory({ refreshKey = 0, summaryOnly = false, csrf }: { refreshKey?: number; summaryOnly?: boolean; csrf?: string }) {
   const [month, setMonth] = useState("");
   const [cycle, setCycle] = useState<"calendar" | "payroll">("calendar");
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
@@ -149,11 +157,32 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
   const [filter, setFilter] = useState<AttendanceFilter>("all");
   const [pageSize, setPageSize] = useState(10);
   const [locationNames, setLocationNames] = useState<Record<string, string>>({});
+  const [lateTime, setLateTime] = useState("09:10");
+  const [savedLateTime, setSavedLateTime] = useState("09:10");
+  const [savingLateTime, setSavingLateTime] = useState(false);
+  const [lateTimeMessage, setLateTimeMessage] = useState("");
+  const lateAfterMinutes = useMemo(() => {
+    const [hour, minute] = lateTime.split(":").map(Number);
+    return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : DEFAULT_LATE_AFTER_MINUTES;
+  }, [lateTime]);
 
   useEffect(() => {
     const refresh = () => setReload((value) => value + 1);
     window.addEventListener("quickcheck:attendance-updated", refresh);
     return () => window.removeEventListener("quickcheck:attendance-updated", refresh);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/attendance/settings", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await readJsonResponse(response);
+        if (!response.ok || !result.ok || typeof result.lateTime !== "string") throw new Error("Unable to load late time.");
+        return result.lateTime;
+      })
+      .then((value) => { if (active) { setLateTime(value); setSavedLateTime(value); } })
+      .catch(() => undefined);
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -208,11 +237,11 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
       total: countableDays.length,
       present: countableDays.length - absent,
       absent,
-      late: countableDays.filter(({ items }) => items.some(isPresent) && isLateDay(items)).length,
+      late: countableDays.filter(({ items }) => items.some(isPresent) && isLateDay(items, lateAfterMinutes)).length,
       dayOff: countableDays.filter(({ items }) => items.some(isDayOff)).length,
       payCut: records.reduce((total, record) => total + payCutDays(record), 0),
     };
-  }, [countableDays, records]);
+  }, [countableDays, records, lateAfterMinutes]);
   const deductionDetails = useMemo(() => records.flatMap((record) =>
     Object.entries(record)
       .filter(([key, value]) => deductionField.test(key) && value !== undefined && value !== null && value !== "")
@@ -247,18 +276,36 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
     return `${format(start)} – ${format(end)}`;
   }, [month]);
   const selectedRangeLabel = cycle === "payroll" ? payrollRangeLabel : monthLabel;
-  const filteredRecords = useMemo(() => records.filter((record) => matchesFilter(record, filter)), [records, filter]);
+  const filteredRecords = useMemo(() => records.filter((record) => matchesFilter(record, filter, lateAfterMinutes)), [records, filter, lateAfterMinutes]);
   const filterCounts = useMemo(() => ({
     all: records.length,
-    present: records.filter((record) => matchesFilter(record, "present")).length,
-    late: records.filter((record) => matchesFilter(record, "late")).length,
-    absent: records.filter((record) => matchesFilter(record, "absent")).length,
-    dayOff: records.filter((record) => matchesFilter(record, "dayOff")).length,
-  }), [records]);
+    present: records.filter((record) => matchesFilter(record, "present", lateAfterMinutes)).length,
+    late: records.filter((record) => matchesFilter(record, "late", lateAfterMinutes)).length,
+    absent: records.filter((record) => matchesFilter(record, "absent", lateAfterMinutes)).length,
+    dayOff: records.filter((record) => matchesFilter(record, "dayOff", lateAfterMinutes)).length,
+    leave: records.filter((record) => matchesFilter(record, "leave", lateAfterMinutes)).length,
+  }), [records, lateAfterMinutes]);
   const effectivePageSize = pageSize === 0 ? Math.max(filteredRecords.length, 1) : pageSize;
   const pageCount = Math.max(1, Math.ceil(filteredRecords.length / effectivePageSize));
   const currentPage = Math.min(page, pageCount);
   const pagedRecords = filteredRecords.slice((currentPage - 1) * effectivePageSize, currentPage * effectivePageSize);
+
+  async function saveLateSetting() {
+    if (!csrf || !/^([01]\d|2[0-3]):[0-5]\d$/.test(lateTime)) return;
+    setSavingLateTime(true);
+    setLateTimeMessage("");
+    try {
+      const response = await fetch("/api/attendance/settings", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": csrf }, body: JSON.stringify({ lateTime }) });
+      const result = await readJsonResponse(response);
+      if (!response.ok || !result.ok) throw new Error(result.message || "Unable to save late time.");
+      setSavedLateTime(lateTime);
+      setLateTimeMessage("Late time saved for your account.");
+    } catch (cause) {
+      setLateTimeMessage(cause instanceof Error ? cause.message : "Unable to save late time.");
+    } finally {
+      setSavingLateTime(false);
+    }
+  }
 
   if (summaryOnly) return <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
     <CardHeader><CardDescription>{monthLabel} overview</CardDescription><CardTitle className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />Attendance summary</CardTitle></CardHeader>
@@ -293,15 +340,23 @@ export function AttendanceHistory({ refreshKey = 0, summaryOnly = false }: { ref
             ["late", "Late", "attendance-filter-late"],
             ["absent", "Absent", "attendance-filter-absent"],
             ["dayOff", "Day Off", "attendance-filter-day-off"],
+            ["leave", "Leave", "attendance-filter-leave"],
           ] as const).map(([value, label, color]) => <Button key={value} type="button" size="sm" variant={filter === value ? "default" : "outline"} className={filter === value ? "" : color} onClick={() => { setFilter(value); setPage(1); }}>{label} <span className="ml-1 tabular-nums opacity-75">{filterCounts[value]}</span></Button>)}
         </div>
+        <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div><p className="flex items-center gap-2 font-semibold"><Clock3 className="h-4 w-4 text-amber-600" />Late attendance time</p><p className="mt-1 text-xs text-muted-foreground">This setting is saved separately for the currently logged-in account.</p></div>
+            <div className="flex flex-wrap items-end gap-2"><label className="space-y-1"><span className="block text-xs font-medium text-muted-foreground">Late after</span><input type="time" value={lateTime} onChange={(event) => { setLateTime(event.target.value); setLateTimeMessage(""); setPage(1); }} className="h-10 rounded-xl border bg-background px-3 font-semibold tabular-nums" /></label><Button type="button" size="sm" className="h-10" disabled={!csrf || savingLateTime || lateTime === savedLateTime} onClick={() => void saveLateSetting()}>{savingLateTime ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save time</Button></div>
+          </div>
+          {lateTimeMessage && <p className={`mt-3 rounded-lg border p-2.5 text-xs ${lateTimeMessage.startsWith("Late time saved") ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}>{lateTimeMessage}</p>}
+        </section>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="min-w-0 rounded-2xl border bg-card p-4 shadow-sm"><p className="text-xs font-medium text-muted-foreground">Today’s check-in time</p><p className="mt-2 break-words text-xl font-bold tabular-nums text-emerald-700 sm:text-2xl">{todayCheckIn}</p></div>
           <div className="min-w-0 rounded-2xl border bg-card p-4 shadow-sm"><p className="text-xs font-medium text-muted-foreground">Today’s check-out time</p><p className="mt-2 break-words text-xl font-bold tabular-nums text-primary sm:text-2xl">{todayCheckOut}</p></div>
         </div>
-        <p className="text-xs text-muted-foreground">{cycle === "payroll" ? `Payroll attendance covers ${payrollRangeLabel}. ` : ""}Office hours are 9:10 AM–7:00 PM. Future dates, holidays, weekly offs, weekends, rest days, and approved leave are excluded from absent totals. “Not absent” is never counted as absent. A present day is counted late only when its earliest check-in is after 9:10 AM. Totals count unique attendance dates, not duplicate rows. Days missing from the attendance service response are not inferred.</p>
+        <p className="text-xs text-muted-foreground">{cycle === "payroll" ? `Payroll attendance covers ${payrollRangeLabel}. ` : ""}A present day is counted late when its earliest check-in is after {time12Hour(lateTime)}. Future dates, holidays, weekly offs, weekends, rest days, and approved leave are excluded from absent totals. “Not absent” is never counted as absent. Totals count unique attendance dates, not duplicate rows. Days missing from the attendance service response are not inferred.</p>
         <section className="rounded-2xl border bg-muted/10 p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Pay-cut and deduction API data</h3><p className="mt-1 text-xs text-muted-foreground">Exact deduction-related fields returned by the attendance service for the selected month.</p></div><Badge>{deductionDetails.length} field{deductionDetails.length === 1 ? "" : "s"}</Badge></div>{deductionDetails.length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">The attendance service returned no explicit pay-cut, deduction, unpaid, fine, or penalty fields for {monthLabel}. A zero summary is therefore not a payroll confirmation.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">API field</th><th className="px-3 py-2 font-semibold">API value</th></tr></thead><tbody>{deductionDetails.map((detail, index) => <tr key={`${detail.date}-${detail.field}-${index}`} className="border-b last:border-0"><td className="whitespace-nowrap px-3 py-3">{detail.date}</td><td className="px-3 py-3 font-medium">{title(detail.field)}</td><td className="px-3 py-3">{text(detail.value)}</td></tr>)}</tbody></table></div>}</section>
-        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {selectedRangeLabel}.</div> : filteredRecords.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No {filter === "dayOff" ? "day off" : filter} records found for {selectedRangeLabel}.</div> : <><div className="overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Working hours</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Employee</th><th className="px-4 py-3 font-semibold">Job title</th><th className="px-4 py-3 font-semibold">Office / attendance location</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{pagedRecords.map((record, index) => { const colors = statusClasses(record); return <tr key={String(record.Id ?? record.id ?? (currentPage - 1) * effectivePageSize + index)} className={`border-b last:border-0 ${colors.row}`}><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkInField))}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkOutField))}</td><td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums">{workedTime(record)}</td><td className="whitespace-nowrap px-4 py-3"><Badge className={colors.badge}>{attendanceStatus(record)}</Badge></td><td className="max-w-72 px-4 py-3 font-medium">{employeeFor(record)}</td><td className="max-w-72 px-4 py-3">{jobTitleFor(record)}</td><td className="max-w-72 px-4 py-3">{officeFor(record)}</td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>; })}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><div className="flex flex-wrap items-center gap-3"><p className="text-sm text-muted-foreground">Showing {(currentPage - 1) * effectivePageSize + 1}–{Math.min(currentPage * effectivePageSize, filteredRecords.length)} of {filteredRecords.length} filtered records</p><label className="flex items-center gap-2 text-sm text-muted-foreground"><span>Rows</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-9 rounded-lg border bg-background px-2 text-foreground" aria-label="Rows per page"><option value={10}>10</option><option value={20}>20</option><option value={40}>40</option><option value={0}>All</option></select></label></div><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="h-4 w-4" />Previous</Button><span className="text-sm tabular-nums">Page {currentPage} of {pageCount}</span><Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div></>}
+        {records.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No attendance records found for {selectedRangeLabel}.</div> : filteredRecords.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">No {filter === "dayOff" ? "day off" : filter} records found for {selectedRangeLabel}.</div> : <><div className="overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-sm"><thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3 font-semibold">Date</th><th className="px-4 py-3 font-semibold">Check in</th><th className="px-4 py-3 font-semibold">Check out</th><th className="px-4 py-3 font-semibold">Working hours</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Employee</th><th className="px-4 py-3 font-semibold">Job title</th><th className="px-4 py-3 font-semibold">Office / attendance location</th>{extras.map((key) => <th key={key} className="px-4 py-3 font-semibold">{title(key)}</th>)}</tr></thead><tbody>{pagedRecords.map((record, index) => { const colors = statusClasses(record, lateAfterMinutes); return <tr key={String(record.Id ?? record.id ?? (currentPage - 1) * effectivePageSize + index)} className={`border-b last:border-0 ${colors.row}`}><td className="whitespace-nowrap px-4 py-3">{valueFor(record, known[0])}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkInField))}</td><td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{time12Hour(timeFor(record, checkOutField))}</td><td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums">{workedTime(record)}</td><td className="whitespace-nowrap px-4 py-3"><Badge className={colors.badge}>{attendanceStatus(record, lateAfterMinutes)}</Badge></td><td className="max-w-72 px-4 py-3 font-medium">{employeeFor(record)}</td><td className="max-w-72 px-4 py-3">{jobTitleFor(record)}</td><td className="max-w-72 px-4 py-3">{officeFor(record)}</td>{extras.map((key) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{text(record[key])}</td>)}</tr>; })}</tbody></table></div><div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><div className="flex flex-wrap items-center gap-3"><p className="text-sm text-muted-foreground">Showing {(currentPage - 1) * effectivePageSize + 1}–{Math.min(currentPage * effectivePageSize, filteredRecords.length)} of {filteredRecords.length} filtered records</p><label className="flex items-center gap-2 text-sm text-muted-foreground"><span>Rows</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-9 rounded-lg border bg-background px-2 text-foreground" aria-label="Rows per page"><option value={10}>10</option><option value={20}>20</option><option value={40}>40</option><option value={0}>All</option></select></label></div><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="h-4 w-4" />Previous</Button><span className="text-sm tabular-nums">Page {currentPage} of {pageCount}</span><Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div></>}
       </>}
     </CardContent>
   </Card>;

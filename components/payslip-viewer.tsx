@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { ArrowLeft, Download, FileText, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Calculator, Download, FileText, Loader2 } from "lucide-react";
+import { readJsonResponse } from "@/lib/client-response";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PrivateFeatureGate } from "@/components/private-feature-gate";
@@ -17,6 +18,27 @@ export function PayslipViewer({ periodId, protectedOwner = false }: { periodId: 
 function PayslipContent({ periodId }: { periodId: string }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const [deductions, setDeductions] = useState<{ grossSalary: number | null; netSalary: number | null; totalDeductions: number | null; totalSource: "payslip" | "gross-minus-net" | null; deductions: Array<{ key: string; label: string; amount: number }> } | null>(null);
+  const [deductionLoading, setDeductionLoading] = useState(true);
+  const [deductionError, setDeductionError] = useState("");
+
+  useEffect(() => {
+    if (!periodId) return;
+    let active = true;
+    setDeductionLoading(true); setDeductionError("");
+    void fetch(`/api/payroll/deductions?periodId=${encodeURIComponent(periodId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const result = await readJsonResponse(response);
+        if (!response.ok || !result.ok) throw new Error(result.message || "Unable to calculate deductions.");
+        return result as { grossSalary: number | null; netSalary: number | null; totalDeductions: number | null; totalSource: "payslip" | "gross-minus-net" | null; deductions: Array<{ key: string; label: string; amount: number }> };
+      })
+      .then((result) => { if (active) setDeductions(result); })
+      .catch((cause) => { if (active) setDeductionError(cause instanceof Error ? cause.message : "Unable to calculate deductions."); })
+      .finally(() => { if (active) setDeductionLoading(false); });
+    return () => { active = false; };
+  }, [periodId]);
+
+  const money = (value: number | null) => value === null ? "—" : new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR", maximumFractionDigits: 2 }).format(value);
   function printPayslip() {
     const frameWindow = frameRef.current?.contentWindow;
     if (!frameWindow) return;
@@ -36,6 +58,14 @@ function PayslipContent({ periodId }: { periodId: string }) {
       </div>
     </CardHeader>
     <CardContent className="space-y-3 p-2 sm:p-5">
+      <section className="rounded-2xl border bg-muted/10 p-4 sm:p-5">
+        <div className="flex items-center gap-2"><Calculator className="h-5 w-5 text-primary" /><h3 className="font-semibold">Payslip deduction summary</h3></div>
+        {deductionLoading ? <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Reading deduction data from the payslip…</p> : deductionError ? <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{deductionError}</p> : deductions ? <div className="mt-4 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Gross salary</p><p className="mt-1 font-bold tabular-nums">{money(deductions.grossSalary)}</p></div><div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Total deductions</p><p className="mt-1 font-bold tabular-nums text-red-700">{money(deductions.totalDeductions)}</p></div><div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Net salary</p><p className="mt-1 font-bold tabular-nums text-emerald-700">{money(deductions.netSalary)}</p></div></div>
+          {deductions.deductions.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{deductions.deductions.map((item) => <div key={item.key} className="flex items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2 text-sm"><span className="text-muted-foreground">{item.label}</span><span className="font-semibold tabular-nums">{money(item.amount)}</span></div>)}</div> : <p className="text-xs text-muted-foreground">No individual deduction fields were found in this payslip.</p>}
+          {deductions.totalSource === "gross-minus-net" && <p className="text-xs text-muted-foreground">Total deductions are calculated as Gross Salary − Net Salary because the payslip did not provide an explicit total.</p>}
+        </div> : null}
+      </section>
       <p className="px-2 text-xs text-muted-foreground">Select “Save as PDF” in the browser print dialog to download the displayed payslip as a PDF. Payslips are provided as HTML, so the browser creates the PDF.</p>
       <iframe ref={frameRef} title={`Payslip for period ${periodId}`} src={source} onLoad={() => setLoaded(true)} className="h-[72svh] min-h-[420px] w-full rounded-lg border bg-white sm:h-[78vh] sm:min-h-[600px] sm:rounded-xl" sandbox="allow-same-origin allow-modals" />
     </CardContent>
