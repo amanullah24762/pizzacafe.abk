@@ -20,9 +20,9 @@ function flattenProfile(value: unknown, prefix = "", depth = 0): FlatField[] {
   return prefix && value !== "" ? [{ path: prefix, value }] : [];
 }
 function isImageField(path: string, value: unknown) {
-  if (!/(?:photo|image|avatar|picture|profilepic|photopath|imagepath)/i.test(path)) return false;
+  if (!/(?:photo|photograph|image|avatar|picture|profilepic|photopath|imagepath|picturepath)/i.test(path)) return false;
   const text = String(value ?? "").trim();
-  return /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(text) || /^https?:\/\//i.test(text) || /^\/?[^\s]+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i.test(text) || /^[a-z0-9+/=]{200,}$/i.test(text);
+  return Boolean(text);
 }
 function getValue(profile: Profile | null, ...keys: string[]) {
   if (!profile) return "";
@@ -75,11 +75,10 @@ export function ProfileDetails({ fallbackEmail, fallbackName, fallbackEmployeeId
   const displayFields = allFields.filter(({ path, value }) => !isImageField(path, value) && !/token|password|secret|authorization|cookie/i.test(path));
   const rawImageValue = profileImage ? String(profileImage.value).trim() : "";
   const embeddedImage = rawImageValue.match(/^data:image\/(?:png|jpe?g|webp|gif);base64,/i);
-  const directImage = /^https?:\/\//i.test(rawImageValue) || /^\/?[^\s]+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i.test(rawImageValue);
   const profileImageSource = !imageFailed && profileImage
     ? embeddedImage || /^[a-z0-9+/=]{200,}$/i.test(rawImageValue)
       ? (embeddedImage ? rawImageValue : `data:image/jpeg;base64,${rawImageValue}`)
-      : directImage ? "/api/employee/profile/image" : ""
+      : "/api/employee/profile/image"
     : "";
   return <div className="min-w-0 space-y-4 sm:space-y-6">
     <section className="overflow-hidden rounded-2xl border bg-card shadow-sm sm:rounded-3xl"><div className="h-20 bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-500 sm:h-24" /><div className="flex flex-col gap-4 px-5 pb-6 sm:flex-row sm:items-end sm:px-8"><div className="-mt-10 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-primary text-primary-foreground shadow-lg">{profileImageSource ? <img src={profileImageSource} alt={`${name} profile`} className="h-full w-full object-cover" onError={() => setImageFailed(true)} /> : <UserRound className="h-9 w-9" />}</div><div className="min-w-0 flex-1 sm:pb-1"><p className="text-sm font-semibold text-primary">Employee profile</p><h1 className="break-words text-2xl font-bold sm:text-3xl">{name}</h1><p className="break-all text-sm text-muted-foreground">{email}</p></div><div className="flex flex-wrap items-center gap-2">{employeeId && <Badge className="h-auto max-w-full break-all px-3 py-2">ID {employeeId}</Badge>}<Button type="button" variant="outline" size="icon" className="shrink-0" disabled={loading} onClick={() => { setImageFailed(false); setReload((value) => value + 1); }} aria-label="Refresh profile">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button></div></div></section>
