@@ -31,6 +31,65 @@ function payrollPeriodId(value: unknown, depth = 0): string {
   return "";
 }
 
+function nestedText(value: unknown, keys: string[], depth = 0): string {
+  if (depth > 6 || value === null || value === undefined) return "";
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = nestedText(item, keys, depth + 1);
+      if (found) return found;
+    }
+    return "";
+  }
+  if (typeof value !== "object") return "";
+  const wanted = new Set(keys.map(normalized));
+  const entries = Object.entries(value as Record<string, unknown>);
+  for (const [key, item] of entries) {
+    if (wanted.has(normalized(key)) && (typeof item === "string" || typeof item === "number") && String(item).trim()) {
+      return String(item).trim();
+    }
+  }
+  for (const [, item] of entries) {
+    const found = nestedText(item, keys, depth + 1);
+    if (found) return found;
+  }
+  return "";
+}
+
+function parsePayrollDate(value: string) {
+  if (!value) return null;
+  const dotNet = value.match(/\/Date\((-?\d+)/);
+  if (dotNet) {
+    const date = new Date(Number(dotNet[1]));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const dayFirst = value.match(/^([0-3]?\d)[-/]([01]?\d)[-/](\d{4})/);
+  const date = dayFirst
+    ? new Date(Date.UTC(Number(dayFirst[3]), Number(dayFirst[2]) - 1, Number(dayFirst[1])))
+    : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function payrollPeriodDays(period: unknown) {
+  const fromText = nestedText(period, ["FromDate", "StartDate", "PeriodStartDate", "PayrollFromDate"]);
+  const toText = nestedText(period, ["ToDate", "EndDate", "PeriodEndDate", "PayrollToDate"]);
+  const from = parsePayrollDate(fromText);
+  const to = parsePayrollDate(toText);
+  if (from && to) {
+    const fromDay = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
+    const toDay = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+    const days = Math.floor((toDay - fromDay) / 86_400_000) + 1;
+    if (days > 0 && days <= 62) {
+      return {
+        days,
+        source: "period-dates" as const,
+        fromDate: new Date(fromDay).toISOString().slice(0, 10),
+        toDate: new Date(toDay).toISOString().slice(0, 10),
+      };
+    }
+  }
+  return { days: 30, source: "30-day-fallback" as const, fromDate: null, toDate: null };
+}
+
 async function scanPeriodGrossSalaries(token: string, employeeId: string, periodIds: string[]) {
   const results: Array<{ periodId: string; grossSalary: number }> = [];
   const settled = await Promise.allSettled(periodIds.map(async (id) => {
@@ -75,6 +134,24 @@ export async function GET(request: NextRequest) {
     const highestGrossDeduction = highestGrossSalary !== null && selected.netSalary !== null
       ? Math.max(0, highestGrossSalary - selected.netSalary)
       : selected.totalDeductions;
+    const selectedPeriod = periods.find((period) => payrollPeriodId(period) === periodId.data);
+    const periodDayInfo = payrollPeriodDays(selectedPeriod);
+    const specialKeys = new Set(["food", "tax", "eobi"]);
+    const specialDeductionTotal = selected.deductions
+      .filter((item) => specialKeys.has(item.key))
+      .reduce((sum, item) => sum + item.amount, 0);
+    const otherDeductionTotal = highestGrossDeduction === null
+      ? null
+      : Math.max(0, highestGrossDeduction - specialDeductionTotal);
+    const perDaySalary = highestGrossSalary !== null && highestGrossSalary > 0
+      ? highestGrossSalary / periodDayInfo.days
+      : null;
+    const deductedSalaryDays = otherDeductionTotal !== null && perDaySalary
+      ? otherDeductionTotal / perDaySalary
+      : null;
+    const salaryDayDetails = selected.deductions
+      .filter((item) => !specialKeys.has(item.key))
+      .map((item) => ({ ...item, salaryDays: perDaySalary ? item.amount / perDaySalary : null }));
     return NextResponse.json({
       ok: true,
       ...selected,
@@ -86,6 +163,15 @@ export async function GET(request: NextRequest) {
       totalSource: highestGrossSalary !== null && selected.netSalary !== null ? "highest-gross-minus-net" : selected.totalSource,
       scannedPeriodCount: allPeriodIds.length,
       grossPeriodCount: grossSalaries.length,
+      payrollPeriodDays: periodDayInfo.days,
+      payrollDaySource: periodDayInfo.source,
+      periodFromDate: periodDayInfo.fromDate,
+      periodToDate: periodDayInfo.toDate,
+      perDaySalary,
+      specialDeductionTotal,
+      otherDeductionTotal,
+      deductedSalaryDays,
+      salaryDayDetails,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Unable to calculate deductions." }, { status: 502 });

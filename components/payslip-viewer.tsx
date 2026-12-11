@@ -8,6 +8,28 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PrivateFeatureGate } from "@/components/private-feature-gate";
 
+type DeductionSummary = {
+  grossSalary: number | null;
+  highestGrossSalary: number | null;
+  periodGrossSalary: number | null;
+  netSalary: number | null;
+  totalDeductions: number | null;
+  payslipTotalDeductions: number | null;
+  totalSource: "payslip" | "gross-minus-net" | "highest-gross-minus-net" | null;
+  scannedPeriodCount: number;
+  grossPeriodCount: number;
+  deductions: Array<{ key: string; label: string; amount: number }>;
+  payrollPeriodDays: number;
+  payrollDaySource: "period-dates" | "30-day-fallback";
+  periodFromDate: string | null;
+  periodToDate: string | null;
+  perDaySalary: number | null;
+  specialDeductionTotal: number;
+  otherDeductionTotal: number | null;
+  deductedSalaryDays: number | null;
+  salaryDayDetails: Array<{ key: string; label: string; amount: number; salaryDays: number | null }>;
+};
+
 export function PayslipViewer({ periodId, protectedOwner = false }: { periodId: string; protectedOwner?: boolean }) {
   const content = <PayslipContent periodId={periodId} />;
   return protectedOwner
@@ -18,7 +40,7 @@ export function PayslipViewer({ periodId, protectedOwner = false }: { periodId: 
 function PayslipContent({ periodId }: { periodId: string }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
-  const [deductions, setDeductions] = useState<{ grossSalary: number | null; highestGrossSalary: number | null; periodGrossSalary: number | null; netSalary: number | null; totalDeductions: number | null; payslipTotalDeductions: number | null; totalSource: "payslip" | "gross-minus-net" | "highest-gross-minus-net" | null; scannedPeriodCount: number; grossPeriodCount: number; deductions: Array<{ key: string; label: string; amount: number }> } | null>(null);
+  const [deductions, setDeductions] = useState<DeductionSummary | null>(null);
   const [deductionLoading, setDeductionLoading] = useState(true);
   const [deductionError, setDeductionError] = useState("");
 
@@ -30,7 +52,7 @@ function PayslipContent({ periodId }: { periodId: string }) {
       .then(async (response) => {
         const result = await readJsonResponse(response);
         if (!response.ok || !result.ok) throw new Error(result.message || "Unable to calculate deductions.");
-        return result as { grossSalary: number | null; highestGrossSalary: number | null; periodGrossSalary: number | null; netSalary: number | null; totalDeductions: number | null; payslipTotalDeductions: number | null; totalSource: "payslip" | "gross-minus-net" | "highest-gross-minus-net" | null; scannedPeriodCount: number; grossPeriodCount: number; deductions: Array<{ key: string; label: string; amount: number }> };
+        return result as DeductionSummary;
       })
       .then((result) => { if (active) setDeductions(result); })
       .catch((cause) => { if (active) setDeductionError(cause instanceof Error ? cause.message : "Unable to calculate deductions."); })
@@ -39,6 +61,7 @@ function PayslipContent({ periodId }: { periodId: string }) {
   }, [periodId]);
 
   const money = (value: number | null) => value === null ? "—" : new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR", maximumFractionDigits: 2 }).format(value);
+  const salaryDays = (value: number | null) => value === null ? "—" : `${new Intl.NumberFormat("en-PK", { maximumFractionDigits: 2 }).format(value)} days`;
   function printPayslip() {
     const frameWindow = frameRef.current?.contentWindow;
     if (!frameWindow) return;
@@ -58,10 +81,7 @@ function PayslipContent({ periodId }: { periodId: string }) {
     const value = deductionAmount(item.key);
     return value === null ? [] : [{ ...item, value }];
   });
-  const highlightedDeductionTotal = specialDeductions.reduce((total, item) => total + item.value, 0);
-  const remainingDeduction = deductions?.totalDeductions === null || deductions?.totalDeductions === undefined
-    ? null
-    : Math.max(0, deductions.totalDeductions - highlightedDeductionTotal);
+  const remainingDeduction = deductions?.otherDeductionTotal ?? null;
   const otherDeductions = deductions?.deductions.filter((item) => !["food", "tax", "eobi"].includes(item.key)) ?? [];
   return <Card className="min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl">
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 border-b">
@@ -78,6 +98,17 @@ function PayslipContent({ periodId }: { periodId: string }) {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{deductions.highestGrossSalary !== null && <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 dark:border-blue-900 dark:bg-blue-950/30"><p className="text-xs text-muted-foreground">Highest gross salary</p><p className="mt-1 font-bold tabular-nums text-blue-700 dark:text-blue-300">{money(deductions.highestGrossSalary)}</p><p className="mt-1 text-[11px] text-muted-foreground">Highest value from {deductions.grossPeriodCount} of {deductions.scannedPeriodCount} payroll periods</p></div>}{deductions.periodGrossSalary !== null && <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Selected period gross</p><p className="mt-1 font-bold tabular-nums">{money(deductions.periodGrossSalary)}</p></div>}{deductions.totalDeductions !== null && <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Deduction from highest gross</p><p className="mt-1 font-bold tabular-nums text-red-700 dark:text-red-300">{money(deductions.totalDeductions)}</p></div>}{deductions.netSalary !== null && <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Selected period net salary</p><p className="mt-1 font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{money(deductions.netSalary)}</p></div>}</div>
           {specialDeductions.length > 0 && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Separate deduction breakdown</p><div className="grid gap-3 sm:grid-cols-3">{specialDeductions.map((item) => <div key={item.key} className={`rounded-xl border p-3 ${item.classes}`}><p className="text-xs text-muted-foreground">{item.label}</p><p className="mt-1 font-bold tabular-nums">{money(item.value)}</p><p className="mt-1 text-[11px] text-muted-foreground">{item.description}</p></div>)}</div></div>}
           {remainingDeduction !== null && remainingDeduction > 0 && <div className="rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/30"><p className="text-xs text-muted-foreground">Other deduction after Food, Tax &amp; EOBI</p><p className="mt-1 font-bold tabular-nums text-red-700 dark:text-red-300">{money(remainingDeduction)}</p><p className="mt-1 text-[11px] text-muted-foreground">Total deduction − Food allowance cut − Income tax − EOBI</p></div>}
+          {remainingDeduction !== null && remainingDeduction > 0 && deductions.perDaySalary !== null && <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/20 sm:p-4">
+            <div><p className="font-semibold text-red-800 dark:text-red-200">Salary-day deduction calculation</p><p className="mt-1 text-xs text-muted-foreground">Food, Income Tax and EOBI are excluded from this salary-days calculation.</p></div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Payroll period days</p><p className="mt-1 font-bold tabular-nums">{deductions.payrollPeriodDays} days</p>{deductions.periodFromDate && deductions.periodToDate && <p className="mt-1 text-[11px] text-muted-foreground">{deductions.periodFromDate} to {deductions.periodToDate}</p>}</div>
+              <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Per-day salary</p><p className="mt-1 font-bold tabular-nums">{money(deductions.perDaySalary)}</p><p className="mt-1 text-[11px] text-muted-foreground">Highest gross ÷ payroll period days</p></div>
+              <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Other deductions</p><p className="mt-1 font-bold tabular-nums text-red-700 dark:text-red-300">{money(remainingDeduction)}</p><p className="mt-1 text-[11px] text-muted-foreground">After Food, Tax &amp; EOBI</p></div>
+              <div className="rounded-xl border border-red-300 bg-red-100 p-3 dark:border-red-800 dark:bg-red-950/40"><p className="text-xs text-muted-foreground">Equivalent salary deducted</p><p className="mt-1 font-bold tabular-nums text-red-700 dark:text-red-300">{salaryDays(deductions.deductedSalaryDays)}</p><p className="mt-1 text-[11px] text-muted-foreground">Other deductions ÷ per-day salary</p></div>
+            </div>
+            {deductions.salaryDayDetails.length > 0 && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Available deduction details</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{deductions.salaryDayDetails.map((item) => <div key={item.key} className="rounded-xl border bg-card px-3 py-2 text-sm"><div className="flex items-center justify-between gap-3"><span className="text-muted-foreground">{item.label}</span><span className="font-semibold tabular-nums">{money(item.amount)}</span></div><p className="mt-1 text-right text-xs font-medium text-red-700 dark:text-red-300">Equivalent to {salaryDays(item.salaryDays)}</p></div>)}</div></div>}
+            {deductions.payrollDaySource === "30-day-fallback" && <p className="text-xs text-amber-700 dark:text-amber-300">Payroll period start/end dates were unavailable, so a standard 30-day salary divisor was used.</p>}
+          </div>}
           {otherDeductions.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{otherDeductions.map((item) => <div key={item.key} className="flex items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2 text-sm"><span className="text-muted-foreground">{item.label}</span><span className="font-semibold tabular-nums">{money(item.amount)}</span></div>)}</div> : deductions.deductions.length === 0 ? <p className="text-xs text-muted-foreground">No individual deduction fields were found in this payslip.</p> : null}
           {deductions.totalSource === "highest-gross-minus-net" && <p className="text-xs text-muted-foreground">Deduction is calculated as the highest Gross Salary across all readable payroll periods − the selected period’s Net Salary.{deductions.payslipTotalDeductions !== null ? ` The selected payslip’s own deduction total is ${money(deductions.payslipTotalDeductions)}.` : ""}</p>}
           {deductions.totalSource === "gross-minus-net" && <p className="text-xs text-muted-foreground">Total deductions are calculated as Gross Salary − Net Salary because the payslip did not provide an explicit total.</p>}
