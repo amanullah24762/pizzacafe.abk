@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getAttendanceRange, getPayrollPeriods, getPayslip, getProfile } from "@/lib/quickcheck";
+import { getPayrollPeriods, getPayslip, getProfile } from "@/lib/quickcheck";
 import { readSession } from "@/lib/session";
 import { hasPrivateFeatureUnlock, isPrivateFeatureOwner } from "@/lib/private-feature-gate";
 import { extractPayslipDeductions } from "@/lib/payslip-deductions";
-import { readCustomGrossSalary } from "@/lib/payroll-settings-store";
-import { readLateTime } from "@/lib/attendance-settings-store";
 
 function normalized(key: string) {
   return key.replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -108,78 +106,6 @@ function payrollPeriodDays(period: unknown) {
   return { days: 30, source: "30-day-fallback" as const, fromDate: null, toDate: null };
 }
 
-function attendanceDate(record: Record<string, unknown>) {
-  const value = Object.entries(record).find(([key, item]) =>
-    /^(?!.*check.?in)(?!.*check.?out).*(?:date|attendance.?day)$/i.test(key) && item !== null && item !== "",
-  )?.[1];
-  if (value === undefined) return null;
-  const text = String(value);
-  const iso = text.match(/^(\d{4})[-/]([01]\d)[-/]([0-3]\d)/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const dayFirst = text.match(/^([0-3]\d)[-/]([01]\d)[-/](\d{4})/);
-  if (dayFirst) return `${dayFirst[3]}-${dayFirst[2]}-${dayFirst[1]}`;
-  const dotNet = text.match(/\/Date\((\d+)/);
-  const date = new Date(dotNet ? Number(dotNet[1]) : text);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
-}
-
-function checkInMinutes(record: Record<string, unknown>) {
-  const entry = Object.entries(record).find(([key, value]) =>
-    /check.?in|in.?time|time.?in|first.?in|punch.?in|arrival/i.test(key)
-    && !/shift|schedule|scheduled|office|duty|roster|standard|expected/i.test(key)
-    && value !== null && value !== "",
-  );
-  if (!entry) return null;
-  const match = String(entry[1]).match(/(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
-  if (!match) return null;
-  let hour = Number(match[1]);
-  const meridiem = match[3]?.toUpperCase();
-  if (meridiem === "AM" && hour === 12) hour = 0;
-  if (meridiem === "PM" && hour !== 12) hour += 12;
-  return hour * 60 + Number(match[2]);
-}
-
-function attendanceDeductionAnalysis(records: Array<Record<string, unknown>>, lateTime: string) {
-  const explicitDates: Array<{ date: string; days: number }> = [];
-  let explicitDays = 0;
-  records.forEach((record) => {
-    const days = Object.entries(record).find(([key, value]) =>
-      /pay.?cut.?days|deduct(?:ion)?.?days|unpaid.?days|salary.?cut.?days|penalty.?days/i.test(key)
-      && value !== null && value !== "" && Number.isFinite(Number(value)),
-    );
-    let amount = days ? Number(days[1]) : 0;
-    const flag = Object.entries(record).find(([key]) => /is.?pay.?cut|deduction.?applied|is.?salary.?cut|penalty.?applied/i.test(key));
-    if (!days && flag && [true, 1, "1", "true", "yes"].includes(typeof flag[1] === "string" ? flag[1].toLowerCase() : flag[1] as true | 1)) amount = 1;
-    if (amount > 0) {
-      explicitDays += amount;
-      const date = attendanceDate(record);
-      if (date) explicitDates.push({ date, days: amount });
-    }
-  });
-  const [lateHour, lateMinute] = lateTime.split(":").map(Number);
-  const lateAfter = lateHour * 60 + lateMinute;
-  const lateDates = [...new Set(records.flatMap((record) => {
-    const date = attendanceDate(record);
-    const minutes = checkInMinutes(record);
-    return date && minutes !== null && minutes > lateAfter ? [date] : [];
-  }))].sort();
-  const latePenaltyGroups: string[][] = [];
-  for (let index = 0; index + 2 < lateDates.length; index += 3) latePenaltyGroups.push(lateDates.slice(index, index + 3));
-  const explicitDateSet = new Set(explicitDates.map((item) => item.date));
-  const additionalLatePenaltyDays = latePenaltyGroups.filter((group) => !explicitDateSet.has(group[2])).length;
-  return {
-    recordsAvailable: records.length > 0,
-    explicitDays,
-    explicitDates,
-    lateDates,
-    latePenaltyGroups,
-    latePenaltyDays: latePenaltyGroups.length,
-    additionalLatePenaltyDays,
-    totalDays: explicitDays + additionalLatePenaltyDays,
-    lateTime,
-  };
-}
-
 async function scanPeriodGrossSalaries(token: string, employeeId: string, periodIds: string[]) {
   const results: Array<{ periodId: string; grossSalary: number }> = [];
   const settled = await Promise.allSettled(periodIds.map(async (id) => {
@@ -221,47 +147,36 @@ export async function GET(request: NextRequest) {
     const highestGrossSalary = grossSalaries.length > 0
       ? Math.max(...grossSalaries.map((item) => item.grossSalary))
       : selected.grossSalary;
+    const highestGrossDeduction = highestGrossSalary !== null && selected.netSalary !== null
+      ? Math.max(0, highestGrossSalary - selected.netSalary)
+      : selected.totalDeductions;
     const selectedPeriod = periods.find((period) => payrollPeriodId(period) === periodId.data);
     const periodDayInfo = payrollPeriodDays(selectedPeriod);
-    const customGrossSalary = await readCustomGrossSalary(session.email, periodId.data).catch(() => null);
-    const calculationGrossSalary = customGrossSalary ?? highestGrossSalary;
-    const explicitTotalDeductions = selected.totalSource === "payslip" ? selected.totalDeductions : null;
-    const perDaySalary = calculationGrossSalary !== null && calculationGrossSalary > 0
-      ? calculationGrossSalary / periodDayInfo.days
-      : null;
-    const [attendanceRecords, lateTime] = await Promise.all([
-      periodDayInfo.fromDate && periodDayInfo.toDate
-        ? getAttendanceRange(session.token, periodDayInfo.fromDate, periodDayInfo.toDate).catch(() => [])
-        : Promise.resolve([]),
-      readLateTime(session.email).catch(() => "09:10"),
-    ]);
-    const attendanceAnalysis = attendanceDeductionAnalysis(attendanceRecords, lateTime);
-    const attendanceDeductedDays = attendanceAnalysis.totalDays;
-    const attendanceDeductionAmount = perDaySalary === null ? null : attendanceDeductedDays * perDaySalary;
-    const payslipAttendanceItems = selected.deductions.filter((item) => ["absence", "late"].includes(item.key));
-    const payslipAttendanceDeduction = payslipAttendanceItems.length > 0
-      ? payslipAttendanceItems.reduce((sum, item) => sum + item.amount, 0)
-      : null;
-    const attendanceDeductionDifference = payslipAttendanceDeduction === null || attendanceDeductionAmount === null
+    const specialKeys = new Set(["food", "tax", "eobi"]);
+    const specialDeductionTotal = selected.deductions
+      .filter((item) => specialKeys.has(item.key))
+      .reduce((sum, item) => sum + item.amount, 0);
+    const otherDeductionTotal = highestGrossDeduction === null
       ? null
-      : payslipAttendanceDeduction - attendanceDeductionAmount;
-    const attendanceMatchStatus = !attendanceAnalysis.recordsAvailable || attendanceDeductionDifference === null
-      ? "unavailable"
-      : Math.abs(attendanceDeductionDifference) <= 1
-        ? "matched"
-        : "difference";
+      : Math.max(0, highestGrossDeduction - specialDeductionTotal);
+    const perDaySalary = highestGrossSalary !== null && highestGrossSalary > 0
+      ? highestGrossSalary / periodDayInfo.days
+      : null;
+    const deductedSalaryDays = otherDeductionTotal !== null && perDaySalary
+      ? otherDeductionTotal / perDaySalary
+      : null;
+    const salaryDayDetails = selected.deductions
+      .filter((item) => !specialKeys.has(item.key))
+      .map((item) => ({ ...item, salaryDays: perDaySalary ? item.amount / perDaySalary : null }));
     return NextResponse.json({
       ok: true,
       ...selected,
       periodGrossSalary: selected.grossSalary,
       grossSalary: highestGrossSalary,
       highestGrossSalary,
-      customGrossSalary,
-      calculationGrossSalary,
-      totalDeductions: selected.totalDeductions,
-      explicitTotalDeductions,
+      totalDeductions: highestGrossDeduction,
       payslipTotalDeductions: selected.totalDeductions,
-      totalSource: selected.totalSource,
+      totalSource: highestGrossSalary !== null && selected.netSalary !== null ? "highest-gross-minus-net" : selected.totalSource,
       scannedPeriodCount: allPeriodIds.length,
       grossPeriodCount: grossSalaries.length,
       payrollPeriodDays: periodDayInfo.days,
@@ -269,12 +184,10 @@ export async function GET(request: NextRequest) {
       periodFromDate: periodDayInfo.fromDate,
       periodToDate: periodDayInfo.toDate,
       perDaySalary,
-      attendanceDeductedDays,
-      attendanceDeductionAmount,
-      attendanceDeductionDifference,
-      payslipAttendanceDeduction,
-      attendanceMatchStatus,
-      attendanceAnalysis,
+      specialDeductionTotal,
+      otherDeductionTotal,
+      deductedSalaryDays,
+      salaryDayDetails,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Unable to calculate deductions." }, { status: 502 });
